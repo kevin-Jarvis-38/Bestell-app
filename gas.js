@@ -4,7 +4,7 @@
 // Workie liest den Stand vom Foto ab (Texterkennung auf dem Handy, ohne Server), merkt sich Vorwoche und Preis und
 // bereitet alles so vor, wie es auf dem Formular „Meldung für PROGAS – Autogas – Verkäufe“ steht:
 //   Abgabemenge = Gesamtstand − Zählerstand Vorwoche
-//   Umsatz      = (Abgabemenge − Abzug) × Verkaufspreis pro 100 ltr ÷ 100   (Abzug meist leer, am 5.11.26 z. B. 302,71 l)
+//   Umsatz      = (Abgabemenge − Fehltankung) × Verkaufspreis pro 100 ltr ÷ 100   (meist leer; 5.11.26 Eichung: 302,71 l)
 // Nutzt Zustand und Hilfsfunktionen aus app.js (state, save, main, $, esc, ask, …) und aufgaben.js (Datum).
 
 const GAS_COLOR = '#f08c00'; // Statusleiste im Gas-Bereich
@@ -100,11 +100,11 @@ function renderGas() {
         <input id="gasPrice" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="z. B. 115,90" value="${g.price === null ? '' : esc(g.price.toFixed(2).replace('.', ','))}">
       </label>
       <details class="gas-abzug"${g.abzug ? ' open' : ''}>
-        <summary>Liter abziehen (falls nötig)</summary>
-        <label class="field">Abzug in Litern
+        <summary>Fehltankung abziehen (z. B. beim Eichen)</summary>
+        <label class="field">Fehltankung in Litern
           <input id="gasAbzug" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="z. B. 302,71" value="${esc(g.abzug)}">
         </label>
-        <p class="hint">Wird von der Abgabemenge abgezogen, bevor der Umsatz gerechnet wird.</p>
+        <p class="hint">Nur wenn Gas abgegeben, aber nicht verkauft wurde (am 5.11.26 beim Eichen der Säule 302,71 l). Wird von der Abgabemenge abgezogen, bevor der Umsatz gerechnet wird.</p>
       </details>
     </div>
 
@@ -135,14 +135,14 @@ function paperHtml() {
   const reading = parseNum(g.draft);
   const abzug = parseNum(g.abzug);
   const r = gasCalc(prev, reading, g.price, abzug);
-  const val = (v, unit = 'ltr.') => (v === null || v === undefined ? '<i>–</i>' : `<b>${v}</b> ${unit}`);
+  const val = (v, unit = 'ltr.') => `<span class="pval">${v === null || v === undefined ? '<i>–</i>' : `<b>${v}</b>`}<small>${unit}</small></span>`;
   const plain = (x, d) => fmtNum(x, d).replace(/\./g, ''); // ohne Tausenderpunkt, wie auf dem Papier
   return `
     <div class="pline"><span>Datum</span>${val(fmtFormDay(todayKey()), '')}</div>
     <div class="pline"><span>Zählerstand Vorwoche</span>${val(prev === null ? null : plain(prev))}</div>
     <div class="pline strong"><span>wöchentlicher Zählwerk Gesamtstand</span>${val(reading === null ? null : plain(reading))}</div>
     <div class="pline"><span>= Abgabemenge</span>${val(r ? plain(r.liters) : null)}</div>
-    ${abzug ? `<div class="pline sub"><span>− Abzug ${plain(abzug)} ltr.</span>${val(r ? plain(r.net) : null)}</div>` : ''}
+    ${abzug ? `<div class="pline sub"><span>− Fehltankung ${plain(abzug)} ltr.</span>${val(r ? plain(r.net) : null)}</div>` : ''}
     <div class="pline"><span>Inkasso zu … pro 100 ltr</span>${val(g.price === null ? null : plain(g.price, 2), '€')}</div>
     <div class="pline total"><span>Umsatz</span>${val(r && r.euro !== null ? plain(r.euro, 2) : null, '€')}</div>`;
 }
@@ -158,7 +158,7 @@ function gasRow(e, i) {
         <span>Abgabemenge<b>${e.liters === null ? '–' : fmtNum(e.liters) + ' l'}</b></span>
         <span>Umsatz<b>${e.euro === null ? '–' : fmtEuro(e.euro)}</b></span>
       </div>
-      <small class="tmeta">Gesamtstand ${fmtNum(e.reading)} l${e.prev !== null ? ` (Vorwoche ${fmtNum(e.prev)} l)` : ''}${e.abzug ? ` · Abzug ${fmtNum(e.abzug)} l` : ''}${e.price !== null ? ` · ${fmtNum(e.price)} € pro 100 l` : ''}</small>
+      <small class="tmeta">Gesamtstand ${fmtNum(e.reading)} l${e.prev !== null ? ` (Vorwoche ${fmtNum(e.prev)} l)` : ''}${e.abzug ? ` · Fehltankung ${fmtNum(e.abzug)} l` : ''}${e.price !== null ? ` · ${fmtNum(e.price)} € pro 100 l` : ''}</small>
     </li>`;
 }
 
@@ -230,7 +230,7 @@ async function gasShare(id) {
     + (e.prev !== null ? `Zählerstand Vorwoche: ${fmtNum(e.prev)} ltr.\n` : '')
     + `Zählwerk Gesamtstand: ${fmtNum(e.reading)} ltr.\n`
     + `Abgabemenge: ${e.liters === null ? '–' : fmtNum(e.liters) + ' ltr.'}\n`
-    + (e.abzug ? `Abzug: ${fmtNum(e.abzug)} ltr.\n` : '')
+    + (e.abzug ? `Fehltankung: ${fmtNum(e.abzug)} ltr.\n` : '')
     + (e.price !== null ? `Inkasso zu ${fmtNum(e.price)} € pro 100 ltr\n` : '')
     + `Umsatz: ${e.euro === null ? '–' : fmtEuro(e.euro)}`;
   if (navigator.share) {

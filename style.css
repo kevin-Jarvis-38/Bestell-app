@@ -837,3 +837,6 @@ details.gas-abzug summary { color: var(--muted); font-size: 15px; font-weight: 7
 .pline.sub { padding-top: 0; font-size: 14px; }
 .pline.sub b { font-size: 16px; }
 .pline.total b { color: var(--accent-strong); font-size: 23px; }
+.pline .pval { flex: none; display: flex; align-items: baseline; gap: 4px; color: var(--text); }
+.pline .pval small { width: 26px; color: var(--muted); font-size: 14px; font-weight: 700; }
+.pline > span:first-child { flex: 1; min-width: 0; }

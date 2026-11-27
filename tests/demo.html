@@ -32,7 +32,12 @@ localStorage.setItem('bestellapp', JSON.stringify({
     ],
     done: { '2026-10-27': ['t2'], '2026-10-26': [], '2026-10-23': ['t2'], '2026-10-22': ['t2'] },
   },
-  gas: params.has('gas') ? { price: 115.9, draft: '65102', abzug: '', entries: [
+  // ?gas = ProGas mit Verlauf; ?probe=1 / ?probe=2 = Stand vor dem Speichern am 5.11. bzw. 10.11.26 (echte Formulare)
+  gas: params.get('probe') === '1' ? { price: 115.9, draft: '64395', abzug: '302,71', entries: [
+    { id: 'g0', day: '2026-10-29', reading: 62328, prev: null, price: 115.9, liters: null, abzug: null, euro: null },
+  ] } : params.get('probe') === '2' ? { price: 115.9, draft: '64717', abzug: '', entries: [
+    { id: 'g1', day: '2026-11-05', reading: 64395, prev: 62328, price: 115.9, liters: 2067, abzug: 302.71, euro: 2044.81 },
+  ] } : params.has('gas') ? { price: 115.9, draft: '65102', abzug: '', entries: [
     { id: 'g1', day: '2026-11-05', reading: 64395, prev: 62328, price: 115.9, liters: 2067, abzug: 302.71, euro: 2044.81 },
     { id: 'g2', day: '2026-11-10', reading: 64717, prev: 64395, price: 115.9, liters: 322, abzug: null, euro: 373.2 },
   ] } : undefined,

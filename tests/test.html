@@ -51,6 +51,28 @@ async function fill(name, { sup, soll, photo = false } = {}) {
     await wait(400);
   }
 }
+// Nachgestelltes Foto einer Zähleranzeige an ProGas schicken und warten, bis Workie es gelesen hat.
+// led = helle Leuchtziffern auf dunklem Grund, lcd = dunkle Ziffern auf hellem Feld; leicht schräg und unscharf
+async function meterPhoto(number, style) {
+  const c = d().createElement('canvas'); c.width = 1200; c.height = 900;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c9cbc4'; g.fillRect(0, 0, 1200, 900);
+  g.save();
+  g.translate(600, 300); g.rotate(-0.035); g.translate(-600, -300);
+  g.filter = 'blur(1.2px)';
+  g.fillStyle = '#2a2d31'; g.fillRect(170, 110, 860, 260);
+  g.fillStyle = style === 'lcd' ? '#b9c6a6' : '#14181c'; g.fillRect(210, 150, 780, 180);
+  g.fillStyle = style === 'lcd' ? '#1c2418' : '#9fe870'; g.font = 'bold 140px monospace'; g.fillText(number, 330, 295);
+  g.restore();
+  g.fillStyle = '#222'; g.font = 'bold 56px sans-serif'; g.fillText('EUR 23,18   LITER 20,00', 170, 560); g.fillText('1,159', 480, 700);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+  const dt = new (w().DataTransfer)(); dt.items.add(new (w().File)([blob], 'zaehler.jpg', { type: 'image/jpeg' }));
+  q('#gasInput').files = dt.files;
+  q('#gasInput').dispatchEvent(new (w().Event)('change'));
+  await wait(300);
+  for (let i = 0; i < 240 && !q('.gas-ocr-msg'); i++) await wait(250);
+  return q('#gasOcr') ? q('#gasOcr').textContent.trim().replace(/\s+/g, ' ') : '';
+}
 async function saveDlg(next = false) { click(`#productDlg [data-pact="${next ? 'save-next' : 'save'}"]`); await wait(300); }
 async function answer(yes) { await wait(100); click(yes ? '#askYes' : '#askNo'); await wait(250); }
 async function reset() {
@@ -411,7 +433,8 @@ async function reset() {
     click(qa('.trow.auto-gas [data-act=task-go]')[0]);
     check(d().body.dataset.mode === 'gas' && q('#gasPrev') && q('#gasNow'), 'Aufgabe führt zu ProGas, beim ersten Mal mit Vorwochen-Feld');
     type('#gasPrev', '62328');
-    type('#gasNow', '64395');
+    const lcd = await meterPhoto('64395', 'lcd');
+    check(stored().gas.draft === '64395', 'Foto 5.11. (LCD-Anzeige): 64395 abgelesen (' + lcd + ')');
     type('#gasPrice', '115,9');
     check(q('#gasPaper').textContent.includes('2067') && q('#gasPaper').textContent.includes('2395,65'), 'Formular: Abgabemenge und Umsatz live');
     type('#gasAbzug', '302,71');
@@ -435,20 +458,7 @@ async function reset() {
     click('[data-mode-tab=gas]');
     check(!q('#gasPrev') && q('#gasPaper').textContent.includes('64395') && q('#gasPrice').value === '115,90',
       'Nächste Woche: Vorwoche und Preis kommen von selbst');
-    // Foto einer Zähleranzeige (nachgestellt): Gesamtstand 64717 groß, dazu andere Zahlen
-    {
-      const c = d().createElement('canvas'); c.width = 1200; c.height = 900;
-      const g = c.getContext('2d');
-      g.fillStyle = '#d8d8d0'; g.fillRect(0, 0, 1200, 900);
-      g.fillStyle = '#20252b'; g.fillRect(200, 120, 800, 220);
-      g.fillStyle = '#9fe870'; g.font = 'bold 150px monospace'; g.fillText('64717', 330, 290);
-      g.fillStyle = '#222'; g.font = 'bold 60px sans-serif'; g.fillText('EUR 23,18   LITER 20,00', 180, 560); g.fillText('1,159', 480, 700);
-      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
-      const dt = new (w().DataTransfer)(); dt.items.add(new (w().File)([blob], 'zaehler.jpg', { type: 'image/jpeg' }));
-      q('#gasInput').files = dt.files;
-      q('#gasInput').dispatchEvent(new (w().Event)('change'));
-    }
-    for (let i = 0; i < 240 && !q('.gas-ocr-msg'); i++) await wait(250);
+    await meterPhoto('64717', 'led');
     check(stored().gas.draft === '64717' && q('.gas-ocr-msg.ok'), 'Foto: Gesamtstand 64717 abgelesen (' + (q('#gasOcr') && q('#gasOcr').textContent.trim()) + ')');
     check(q('#gasPaper').textContent.includes('322') && q('#gasPaper').textContent.includes('373,20'), 'Formular vorbereitet: 322 ltr., 373,20 € (wie am 10.11.)');
     check(q('.gas-photo img'), 'Foto bleibt bis zum Speichern sichtbar');
