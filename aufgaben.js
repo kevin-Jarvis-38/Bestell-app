@@ -119,7 +119,7 @@ function tasksFor(k) {
 const EVERY_LABEL = { 7: 'jede Woche', 14: 'alle 2 Wochen', 21: 'alle 3 Wochen', 28: 'alle 4 Wochen' };
 // „Bei Gelegenheit“: am längsten nicht erledigte zuerst
 const poolTasks = () => state.tasks.items.filter(t => t.repeat === 'pool').sort((a, b) => (a.lastDone || '').localeCompare(b.lastDone || ''));
-const isTaskDone = (id, k) => (state.tasks.done[k] || []).includes(id);
+const isTaskDone = (id, k) => (state.tasks.done[k] || []).includes(id) || (id === GAS_TASK && gasDoneInWeek(k));
 const overdue = today => state.tasks.items
   .filter(t => t.repeat === 'once' && t.date < today && !isTaskDone(t.id, t.date))
   .sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -265,7 +265,11 @@ main.addEventListener('toggle', e => {
 function taskRow({ t, k, late }) {
   const done = isTaskDone(t.id, k);
   let meta;
-  if (t.auto) {
+  const go = t.auto || (t.id === GAS_TASK ? 'gas' : null); // wohin ein Tipp auf die Aufgabe führt
+  if (go === 'gas') {
+    const last = state.gas.entries[state.gas.entries.length - 1];
+    meta = gasDoneInWeek(k) ? 'Zählerstand ist eingetragen' : last ? `letzter Stand ${fmtShort(last.day)}` : 'Zählerstand eintragen, Workie rechnet';
+  } else if (t.auto) {
     const items = orderItems(t.auto);
     const entered = items.filter(p => isDone(p, t.auto)).length;
     meta = items.length ? `${items.length} Produkte in der Liste · ${entered} eingegeben` : 'Bestellliste ist noch leer';
@@ -274,14 +278,14 @@ function taskRow({ t, k, late }) {
   } else {
     meta = late ? `fällig ${fmtShort(t.date)}` : repeatLabel(t);
   }
-  const act = t.auto ? 'task-go' : t.note ? 'task-none' : 'task-open';
+  const act = go ? 'task-go' : t.note ? 'task-none' : 'task-open';
   return `
-    <li><div class="trow${done ? ' done' : ''}${t.auto ? ' auto-' + t.auto : ''}" data-task="${esc(t.id)}" data-day="${k}">
+    <li><div class="trow${done ? ' done' : ''}${go ? ' auto-' + go : ''}" data-task="${esc(t.id)}" data-day="${k}"${go ? ` data-go="${go}"` : ''}>
       <button class="tcheck" data-act="task-check" role="checkbox" aria-checked="${done}" aria-label="erledigt"><span class="box"></span></button>
       <button class="tbody" data-act="${act}">
-        <span class="ttitle">${t.auto ? (t.auto === 'lekkerland' ? '🛒 ' : '🚬 ') : ''}${esc(t.title)}</span>
+        <span class="ttitle">${go ? ({ lekkerland: '🛒 ', tabacon: '🚬 ', gas: '⛽ ' })[go] : ''}${esc(t.title)}</span>
         <small class="tmeta">${esc(meta)}</small>
-        ${t.auto ? '<span class="tgo">Zur Bestellung ›</span>' : ''}
+        ${go ? `<span class="tgo">${go === 'gas' ? 'Zu ProGas ›' : 'Zur Bestellung ›'}</span>` : ''}
       </button>
     </div></li>`;
 }
@@ -353,6 +357,11 @@ function toggleTask(id, k) {
 
 function goToSupplier(sup) {
   rememberScroll();
+  if (sup === 'gas') {
+    state.ui.mode = 'gas';
+    save();
+    return render();
+  }
   state.ui.mode = 'order';
   state.ui.supplier = sup;
   state.ui.view = 'count';
@@ -370,7 +379,7 @@ main.addEventListener('click', e => {
   switch (b.dataset.act) {
     case 'task-check': return toggleTask(row.dataset.task, row.dataset.day);
     case 'task-open': return openTask(row.dataset.task);
-    case 'task-go': return goToSupplier(row.dataset.task.replace('auto-', ''));
+    case 'task-go': return goToSupplier(row.dataset.go);
     case 'task-add': return openTask(null);
   }
 });

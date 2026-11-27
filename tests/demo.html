@@ -13,6 +13,11 @@ const entries = [
 const route = entries.map(([name, sup, n, soll], i) => name === '#'
   ? { id: 's' + i, kind: 'section', name: sup, emoji: n }
   : { id: 'p' + i, kind: 'product', name, photo: false, soll, sup, count: { lekkerland: sup.lekkerland ? n : 0, tabacon: 0 } });
+// ?lang = viele Produkte (für die Scroll-Leiste)
+if (params.has('lang')) for (let i = 0; i < 60; i++) {
+  if (i % 15 === 0) route.push({ id: 'ls' + i, kind: 'section', name: ['Getränke', 'Süßes', 'Snacks', 'Zeitschriften'][i / 15], emoji: ['🥤', '🍫', '🥜', '📰'][i / 15] });
+  route.push({ id: 'lp' + i, kind: 'product', name: 'Artikel ' + (i + 1), photo: false, soll: null, sup: L, count: { lekkerland: i % 4 ? 0 : 2, tabacon: 0 } });
+}
 // Brötchen und Feuerzeug sind eingegeben, Laugenbrezel wurde danach von 2 auf 4 geändert
 const done = { p1: 6, p12: 5, p3: 2 };
 localStorage.setItem('bestellapp', JSON.stringify({
@@ -27,6 +32,10 @@ localStorage.setItem('bestellapp', JSON.stringify({
     ],
     done: { '2026-10-27': ['t2'], '2026-10-26': [], '2026-10-23': ['t2'], '2026-10-22': ['t2'] },
   },
+  gas: params.has('gas') ? { price: 115.9, draft: '65102', abzug: '', entries: [
+    { id: 'g1', day: '2026-11-05', reading: 64395, prev: 62328, price: 115.9, liters: 2067, abzug: 302.71, euro: 2044.81 },
+    { id: 'g2', day: '2026-11-10', reading: 64717, prev: 64395, price: 115.9, liters: 322, abzug: null, euro: 373.2 },
+  ] } : undefined,
   ui: { supplier: params.get('sup') || 'lekkerland', view: params.get('view') || 'count', scroll: {}, lastBackup: params.has('nobackup') ? null : Date.now() },
 }));
 </script>
@@ -43,7 +52,10 @@ const timer = setInterval(() => {
   if (!doc || !doc.querySelector('.day-card, .empty')) return;
   clearInterval(timer);
   const click = sel => { const el = doc.querySelector(sel); if (el) el.click(); };
-  if (params.get('mode') !== 'tasks') click('[data-mode-tab=order]');
+  if (params.get('mode') === 'gas') click('[data-mode-tab=gas]');
+  else if (params.get('mode') !== 'tasks') click('[data-mode-tab=order]');
+  if (params.has('scrub')) iframe.contentWindow.scrollTo(0, 1400);
+  if (params.has('unten')) setTimeout(() => iframe.contentWindow.scrollTo(0, doc.querySelector('#gasPaper').getBoundingClientRect().top - 330), 300);
   if (params.has('month')) click('#monthBtn');
   if (params.has('pool')) iframe.contentWindow.scrollTo(0, doc.querySelector('details.pool').getBoundingClientRect().top - 260);
   if (params.has('newtask')) {

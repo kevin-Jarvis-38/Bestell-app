@@ -15,7 +15,10 @@ foreach ($shot in @(
     @{ name = 'bestellliste'; query = 'view=order'; dark = $false },
     @{ name = 'zaehlen-dunkel'; query = 'view=count'; dark = $true },
     @{ name = 'produkt-bearbeiten'; query = 'view=count&edit=p9'; dark = $false },
-    @{ name = 'bearbeiten-modus'; query = 'view=count&edit=keins'; dark = $false })) {
+    @{ name = 'bearbeiten-modus'; query = 'view=count&edit=keins'; dark = $false },
+    @{ name = 'progas'; query = 'mode=gas&gas&heute=2026-11-30&unten'; dark = $false },
+    @{ name = 'progas-dunkel'; query = 'mode=gas&gas&heute=2026-11-30'; dark = $true },
+    @{ name = 'scrollleiste'; query = 'view=count&lang&scrub'; dark = $false })) {
   $raw = Join-Path $env:TEMP "bestellapp-$($shot.name)-roh.png"
   & $chromeExe --headless=new --disable-gpu "--user-data-dir=$profile" --hide-scrollbars --window-size=800,915 `
     --force-device-scale-factor=1 "--blink-settings=preferredColorScheme=$(if ($shot.dark) { 0 } else { 1 })" `

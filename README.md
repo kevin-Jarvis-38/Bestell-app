@@ -1,6 +1,6 @@
 # Workie (Bestell-App)
 
-Offline-App fürs Handy mit zwei getrennten Bereichen (Umschalter unten): **Aufgaben** und **Bestellung**.
+Offline-App fürs Handy mit drei getrennten Bereichen (Umschalter unten): **Aufgaben**, **Bestellung** und **ProGas**.
 Die App startet immer bei den Aufgaben von heute.
 
 ## Aufgaben (`aufgaben.js`)
@@ -15,11 +15,29 @@ Die App startet immer bei den Aufgaben von heute.
   Früh- oder Spätschicht-Wochen. Offene einmalige Aufgaben vergangener Tage erscheinen heute unter „Noch offen“.
 - Ändert sich der Schichtplan (z. B. neues Schuljahr), müssen die Konstanten oben in `aufgaben.js` angepasst werden.
 
+## ProGas (`gas.js`)
+
+- An der Autogas-Säule in der App die obere Anzeige (wöchentlicher Zählwerk-Gesamtstand) fotografieren. Workie liest
+  den Stand selbst ab (Tesseract.js, läuft offline auf dem Handy, Dateien in `ocr/`, Lizenz in `ocr/LICENSE-tesseract.txt`)
+  und nimmt nur eine Zahl, die zur Vorwoche passt (größer, höchstens 8000 l mehr). Andere gefundene Zahlen stehen zum
+  Antippen darunter; eintippen geht immer.
+- „Fürs Formular“ zeigt alles in der Reihenfolge des Formulars „Meldung für PROGAS – Autogas – Verkäufe“, ohne
+  Tausenderpunkt, zum Abschreiben im Büro: Datum, Zählerstand Vorwoche, Gesamtstand, Abgabemenge, Preis pro 100 ltr, Umsatz.
+- Abgabemenge = Gesamtstand − Zählerstand Vorwoche, Umsatz = (Abgabemenge − Abzug) × Preis pro 100 ltr ÷ 100.
+  Der Abzug ist optional (am 5.11.26 waren es 302,71 l).
+- Workie merkt sich Vorwoche, Preis und angefangene Eingaben; beim allerersten Mal wird die Vorwoche abgefragt.
+- Verlauf aller Wochen mit „Teilen“, „Letzten Eintrag löschen“ holt einen vertippten Stand zurück ins Feld.
+- Die Aufgabe „ProGas: Daten der Autogas-Säule übermitteln“ aus der Vorlage führt hierher und ist von selbst erledigt,
+  sobald der Stand der Woche gespeichert ist. Gas-Daten sind in Sicherungen und Wiederherstellungspunkten enthalten.
+- Die Texterkennung (ca. 11 MB) holt das Handy beim ersten Öffnen von ProGas und hebt sie im Offline-Speicher
+  `workie-ocr-1` auf.
+
 ## Bestellung
 
 - **Laufweg:** ein gemeinsamer Weg durch den Laden für alle Lieferanten, unterteilt in Abschnitte (Überschriften).
   Jedes Produkt hat Foto, Soll-Bestand und Häkchen, bei welchen Lieferanten es bestellt wird.
-- **Durchgehen:** je Lieferant nur seine Produkte, mit +1/−1, Suche und Sprungknöpfen zu den Abschnitten.
+- **Durchgehen:** je Lieferant nur seine Produkte, mit +1/−1, Suche und Sprungknöpfen zu den Abschnitten. Bei langen
+  Listen gibt es rechts eine Scroll-Leiste: Griff ziehen oder auf die Leiste tippen, eine Blase zeigt den Abschnitt.
 - **Bearbeiten:** Reihenfolge mit ▲/▼ oder über Position bzw. Abschnitt im Produktfenster, Papierkorb zum Löschen.
 - **Bestellliste:** entsteht live aus den Zählern (alles > 0, alphabetisch). Nachträglich gezählte Produkte erscheinen
   sofort. Abhaken, was am PC eingegeben ist (wird durchgestrichen, in „Durchgehen“ steht „✓ eingegeben“); ändert sich

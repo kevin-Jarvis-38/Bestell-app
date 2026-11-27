@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.3';
+const VERSION = '3.4';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -35,12 +35,15 @@ const TRASH = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" strok
 //         Produkte mit Zähler > 0; abgehakt ist ein Produkt, solange seine Menge noch der beim Abhaken entspricht.
 // tasks:  eigene Aufgaben { items: [{ id, title, repeat, date, weekday, shift, created, lastDone }],
 //         done: { "JJJJ-MM-TT": [ids] }, seed: Version der eingespielten Vorlage }, siehe aufgaben.js.
+// gas:    ProGas (Autogas-Säule) { price: Verkaufspreis je 100 l, draft: angefangener Zählerstand, abzug: Liter-Abzug,
+//         entries: [{ id, day, reading, prev, price, liters, abzug, euro }] (älteste zuerst) }, siehe gas.js.
 
 const emptyOrder = () => ({ started: null, done: {} });
+const GAS_PHOTO = 'gas-zaehler'; // Foto vom Gaszähler, bis der Zählerstand gespeichert ist (IndexedDB „fotos“)
 
 function emptyState() {
   const s = {
-    v: 3, route: [], orders: {}, tasks: { items: [], done: {} },
+    v: 3, route: [], orders: {}, tasks: { items: [], done: {} }, gas: { price: null, draft: '', abzug: '', entries: [] },
     ui: { mode: 'tasks', supplier: SUPPLIERS[0].key, view: 'count', scroll: {}, lastBackup: null, newSup: null },
   };
   for (const sup of SUPPLIERS) s.orders[sup.key] = emptyOrder();
@@ -68,6 +71,21 @@ function normalizeTasks(t) {
     });
   }
   for (const [k, ids] of Object.entries(t.done || {})) if (Array.isArray(ids) && ids.length) out.done[k] = ids.map(String);
+  return out;
+}
+
+function normalizeGas(g) {
+  const num = x => (typeof x === 'number' && isFinite(x) ? x : null);
+  const out = { price: null, draft: '', abzug: '', entries: [] };
+  if (!g || typeof g !== 'object') return out;
+  out.price = num(g.price);
+  out.draft = typeof g.draft === 'string' ? g.draft : '';
+  out.abzug = typeof g.abzug === 'string' ? g.abzug : '';
+  for (const e of Array.isArray(g.entries) ? g.entries : []) {
+    if (!e || !e.id || !/^\d{4}-\d{2}-\d{2}$/.test(e.day) || num(e.reading) === null) continue;
+    out.entries.push({ id: String(e.id), day: e.day, reading: e.reading, prev: num(e.prev), price: num(e.price), liters: num(e.liters), abzug: num(e.abzug), euro: num(e.euro) });
+  }
+  out.entries.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
   return out;
 }
 
@@ -136,7 +154,8 @@ function normalize(s) {
     out.orders[sup.key] = normalizeOrder(o, out.route, sup.key);
   }
   out.tasks = normalizeTasks(s.tasks);
-  if (out.ui.mode !== 'order') out.ui.mode = 'tasks';
+  out.gas = normalizeGas(s.gas);
+  if (out.ui.mode !== 'order' && out.ui.mode !== 'gas') out.ui.mode = 'tasks';
   if (!SUPPLIERS.some(x => x.key === out.ui.supplier)) out.ui.supplier = SUPPLIERS[0].key;
   if (out.ui.view !== 'order') out.ui.view = 'count';
   if (!out.ui.scroll || typeof out.ui.scroll !== 'object') out.ui.scroll = {};
@@ -252,7 +271,7 @@ function setPhotoUrl(id, blob) {
   else photoUrls.delete(id);
 }
 
-async function shrinkImage(file) {
+async function shrinkImage(file, max = PHOTO_MAX) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((res, rej) => {
@@ -261,7 +280,7 @@ async function shrinkImage(file) {
       i.onerror = () => rej(new Error('Bild konnte nicht gelesen werden'));
       i.src = url;
     });
-    const scale = Math.min(1, PHOTO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * scale);
     c.height = Math.round(img.naturalHeight * scale);
@@ -291,7 +310,7 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty('--head', header.offsetHeight - titleH + 'px');
 }).observe(header);
 
-const scrollKey = () => (state.ui.mode === 'tasks' ? 'tasks' : state.ui.supplier + ':' + state.ui.view);
+const scrollKey = () => (state.ui.mode !== 'order' ? state.ui.mode : state.ui.supplier + ':' + state.ui.view);
 let scrollTimer;
 let chipFrame = 0;
 addEventListener('scroll', () => {
@@ -300,7 +319,7 @@ addEventListener('scroll', () => {
     state.ui.scroll[scrollKey()] = Math.round(scrollY);
     save();
   }, 250);
-  if (!chipFrame) chipFrame = requestAnimationFrame(() => { chipFrame = 0; markChip(); });
+  if (!chipFrame) chipFrame = requestAnimationFrame(() => { chipFrame = 0; markChip(); updateScrubber(); });
 }, { passive: true });
 
 function rememberScroll() {
@@ -341,22 +360,105 @@ $('#secChips').addEventListener('click', e => {
   if (target) target.scrollIntoView({ block: 'start' });
 });
 
+// ---------- Scroll-Leiste am rechten Rand (Bestellung) ----------
+// Den Griff hoch- und runterziehen (oder irgendwo auf die Leiste tippen) springt durch die ganze Liste.
+// Beim Ziehen zeigt eine Blase, in welchem Abschnitt bzw. bei welchem Buchstaben man gerade ist.
+const scrubber = $('#scrubber');
+const scrubThumb = scrubber.querySelector('.scrub-thumb');
+const scrubBubble = scrubber.querySelector('.scrub-bubble');
+let scrubbing = false;
+
+function scrubTrack() {
+  const top = header.getBoundingClientRect().bottom + 8;
+  const bottom = $('#modeNav').getBoundingClientRect().top - 8;
+  return { top, height: Math.max(0, bottom - top) };
+}
+
+function updateScrubber() {
+  const max = document.documentElement.scrollHeight - innerHeight;
+  // Nur bei langen Listen (mehr als zwei Bildschirmhöhen zum Scrollen)
+  const show = state.ui.mode === 'order' && max > innerHeight * 2;
+  document.body.classList.toggle('has-scrubber', show);
+  scrubber.hidden = !show;
+  if (!show) return;
+  const { top, height } = scrubTrack();
+  scrubber.style.top = top + 'px';
+  scrubber.style.height = height + 'px';
+  const free = height - scrubThumb.offsetHeight;
+  const y = free * Math.min(1, Math.max(0, scrollY / max));
+  scrubThumb.style.transform = `translateY(${y}px)`;
+  scrubBubble.style.transform = `translateY(${y}px)`;
+}
+
+// Was steht gerade oben in der Liste? Im Laufweg der Abschnitt, in der Bestellliste der Anfangsbuchstabe.
+function scrubLabel() {
+  const limit = header.getBoundingClientRect().bottom + 20;
+  let section = null;
+  for (const el of main.querySelectorAll('[id^="sec-"]')) {
+    if (el.getBoundingClientRect().top <= limit) section = el;
+    else break;
+  }
+  if (section) return section.textContent.trim();
+  for (const el of main.querySelectorAll('.list .name')) {
+    if (el.getBoundingClientRect().bottom > limit) return el.textContent.trim().charAt(0).toUpperCase();
+  }
+  return '';
+}
+
+function scrubTo(clientY) {
+  const { top, height } = scrubTrack();
+  const th = scrubThumb.offsetHeight;
+  const f = Math.min(1, Math.max(0, (clientY - top - th / 2) / Math.max(1, height - th)));
+  scrollTo(0, Math.round(f * (document.documentElement.scrollHeight - innerHeight)));
+  updateScrubber();
+  markChip();
+  const label = scrubLabel();
+  scrubBubble.textContent = label;
+  scrubBubble.hidden = !label;
+}
+
+scrubber.addEventListener('pointerdown', e => {
+  scrubbing = true;
+  try { scrubber.setPointerCapture(e.pointerId); } catch {} // (klappt nicht bei nachgestellten Test-Ereignissen)
+  scrubber.classList.add('active');
+  buzz();
+  scrubTo(e.clientY);
+  e.preventDefault();
+});
+scrubber.addEventListener('pointermove', e => {
+  if (scrubbing) scrubTo(e.clientY);
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  scrubber.addEventListener(type, () => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    scrubber.classList.remove('active');
+    scrubBubble.hidden = true;
+    rememberScroll();
+    save();
+  });
+}
+addEventListener('resize', updateScrubber);
+
 // ---------- Anzeige ----------
 
 function render() {
   const tasks = state.ui.mode === 'tasks';
+  const gas = state.ui.mode === 'gas';
   document.body.dataset.mode = state.ui.mode;
   document.body.dataset.sup = state.ui.supplier;
   for (const b of document.querySelectorAll('[data-mode-tab]')) b.setAttribute('aria-current', b.dataset.modeTab === state.ui.mode ? 'page' : 'false');
-  $('#appTitle').textContent = tasks ? 'Aufgaben' : 'Bestellung';
-  document.querySelector('meta[name=theme-color]').content = tasks ? TASKS_COLOR : SUPPLIERS.find(s => s.key === state.ui.supplier).color;
+  $('#appTitle').textContent = tasks ? 'Aufgaben' : gas ? 'ProGas' : 'Bestellung';
+  document.querySelector('meta[name=theme-color]').content = tasks ? TASKS_COLOR : gas ? GAS_COLOR : SUPPLIERS.find(s => s.key === state.ui.supplier).color;
   main.classList.remove('enter');
   void main.offsetWidth; // Einblend-Animation neu starten
   main.classList.add('enter');
-  if (tasks) {
+  if (tasks || gas) {
     renderChips();
-    renderTasks();
+    if (tasks) renderTasks();
+    else renderGas();
     scrollTo(0, 0);
+    updateScrubber();
     return;
   }
   updateTaskBadge();
@@ -366,6 +468,7 @@ function render() {
   else renderCount();
   scrollTo(0, state.ui.scroll[scrollKey()] || 0);
   markChip();
+  updateScrubber();
 }
 
 function updateBadges() {
@@ -438,6 +541,7 @@ function renderList() {
     ? items.map(e => editing ? editRow(e, pos.get(e), state.route.length) : isSection(e) ? sectionHeading(e) : countRow(e, k)).join('')
     : '<li class="none">Nichts gefunden.</li>';
   main.querySelector('[data-act=clear-search]').hidden = !search;
+  updateScrubber();
   renderChips();
 }
 
@@ -1000,7 +1104,7 @@ const SNAPSHOT_REASONS = { weekly: 'automatisch', restore: 'vor dem Wiederherste
 
 async function takeSnapshot(reason) {
   const ids = new Set(state.route.filter(p => isProduct(p) && p.photo).map(p => p.id));
-  const snap = { created: Date.now(), reason, route: state.route, orders: state.orders, tasks: state.tasks, photos: {} };
+  const snap = { created: Date.now(), reason, route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, photos: {} };
   for (const [id, blob] of await loadAllPhotos()) if (ids.has(id)) snap.photos[id] = blob;
   await writeTx('punkte', s => s.put(snap, snap.created));
   const old = (await readKeys('punkte')).sort((a, b) => b - a).slice(SNAPSHOT_KEEP);
@@ -1027,15 +1131,17 @@ async function renderSnapshots() {
   }
 }
 
-async function replaceAll(route, orders, tasks, photos) {
+async function replaceAll(route, orders, tasks, gas, photos) {
   await clearPhotos();
   for (const url of photoUrls.values()) URL.revokeObjectURL(url);
   photoUrls.clear();
+  gasPhotoLoaded(null);
   for (const [id, blob] of photos) {
     await putPhoto(id, blob);
     setPhotoUrl(id, blob);
   }
-  state = normalize({ route, orders, tasks, ui: { ...state.ui, scroll: {} } });
+  // Ältere Sicherungen kennen kein Propangas: dann bleibt der jetzige Gas-Verlauf erhalten
+  state = normalize({ route, orders, tasks, gas: gas === undefined ? state.gas : gas, ui: { ...state.ui, scroll: {} } });
   editing = false;
   search = '';
   save();
@@ -1057,7 +1163,7 @@ $('#snapList').addEventListener('click', async e => {
   })) return;
   try {
     await takeSnapshot('restore');
-    await replaceAll(snap.route, snap.orders, snap.tasks, Object.entries(snap.photos || {}));
+    await replaceAll(snap.route, snap.orders, snap.tasks, snap.gas, Object.entries(snap.photos || {}));
   } catch (err) {
     alert('Zurückholen fehlgeschlagen: ' + err.message);
   }
@@ -1078,7 +1184,7 @@ const blobToDataUrl = blob => new Promise((res, rej) => {
 $('#exportBtn').addEventListener('click', async () => {
   try {
     const photos = await loadAllPhotos();
-    const out = { app: 'bestellapp', version: 3, exported: new Date().toISOString(), route: state.route, orders: state.orders, tasks: state.tasks, photos: {} };
+    const out = { app: 'bestellapp', version: 3, exported: new Date().toISOString(), route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, photos: {} };
     for (const [id, blob] of photos) out.photos[id] = await blobToDataUrl(blob);
     const file = new Blob([JSON.stringify(out)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -1108,7 +1214,7 @@ $('#importInput').addEventListener('change', async e => {
     return;
   }
   // Sicherungen der alten Fassung (zwei Listen) werden dabei automatisch umgebaut
-  const fresh = normalize({ route: data.route, suppliers: data.suppliers, orders: data.orders, tasks: data.tasks, ui: { ...state.ui, scroll: {} } });
+  const fresh = normalize({ route: data.route, suppliers: data.suppliers, orders: data.orders, tasks: data.tasks, gas: data.gas === undefined ? state.gas : data.gas, ui: { ...state.ui, scroll: {} } });
   const n = fresh.route.filter(isProduct).length;
   const text = `Die Sicherung enthält ${n} Produkte und ${fresh.tasks.items.length} Aufgaben. Alles, was gerade in der App ist, wird dadurch ersetzt.`;
   if (!await ask({ title: 'Sicherung laden?', text, yes: 'Laden', no: 'Abbrechen', danger: true })) return;
@@ -1116,7 +1222,7 @@ $('#importInput').addEventListener('change', async e => {
     const photos = [];
     for (const [id, dataUrl] of Object.entries(data.photos || {})) photos.push([id, await (await fetch(dataUrl)).blob()]);
     if (state.route.some(isProduct) || state.tasks.items.length) await takeSnapshot('import');
-    await replaceAll(fresh.route, fresh.orders, fresh.tasks, photos);
+    await replaceAll(fresh.route, fresh.orders, fresh.tasks, fresh.gas, photos);
   } catch (err) {
     alert('Laden fehlgeschlagen: ' + err.message);
   }
@@ -1133,7 +1239,8 @@ async function init() {
     const ids = new Set(state.route.filter(isProduct).map(p => p.id));
     for (const [id, blob] of photos) {
       if (ids.has(id)) setPhotoUrl(id, blob);
-      else deletePhoto(id).catch(console.error); // Foto eines gelöschten Produkts
+      else if (id !== GAS_PHOTO) deletePhoto(id).catch(console.error); // Foto eines gelöschten Produkts
+      else gasPhotoLoaded(blob);
     }
     // Fotos in die schon angezeigte Liste einsetzen, ohne die Scrollposition zu verändern
     if (photoUrls.size && state.ui.mode === 'order' && state.ui.view === 'count' && $('#list')) {

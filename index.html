@@ -54,7 +54,17 @@
       </svg>
       Bestellung
     </button>
+    <button data-mode-tab="gas">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M7 8h4"/><path d="M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3"/>
+      </svg>
+      Gas
+    </button>
   </nav>
+  <div class="scrubber" id="scrubber" hidden aria-hidden="true">
+    <div class="scrub-thumb"></div>
+    <div class="scrub-bubble" hidden></div>
+  </div>
 
   <!-- Aufgabe anlegen / bearbeiten -->
   <dialog id="taskDlg" autofocus>
@@ -188,5 +198,6 @@
 
   <script src="app.js"></script>
   <script src="aufgaben.js"></script>
+  <script src="gas.js"></script>
 </body>
 </html>

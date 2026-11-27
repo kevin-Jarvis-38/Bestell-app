@@ -248,6 +248,9 @@ async function reset() {
 
     // ---------- Schichtplan und Bestelltage ----------
     step('Aufgaben');
+    // Die Vorlage wurde oben schon mit dem echten Datum eingespielt; neu einspielen, als wäre heute der 19.10.
+    w().localStorage.setItem('bestellapp', JSON.stringify({ ...stored(), tasks: { items: [], done: {}, seed: 0 } }));
+    await load({ mode: 'tasks', heute: '2026-10-19' });
     await load({ mode: 'tasks', heute: '2026-10-27' });
     const W = w();
     check(W.dayInfo('2026-10-20').label === 'Frühschicht' && W.dayInfo('2026-10-20').time === '05:30–16:00', 'Di 20.10.: Frühschicht 05:30–16:00');
@@ -395,6 +398,96 @@ async function reset() {
     q('#tRepeat').dispatchEvent(new (w().Event)('change', { bubbles: true }));
     check(q('#tShiftField').hidden, 'Neue Aufgabe „Bei Gelegenheit“ ohne Tageswahl');
     click('#taskDlg [data-tact=cancel]');
+
+    // ---------- Berufsschule: Mittwochs-Bestellung schon dienstags ----------
+    check(ids('2026-12-01').includes('auto-lekkerland') && !ids('2026-12-02').includes('auto-lekkerland'),
+      'Schulwoche: Lekkerland-Bestellung vom Mittwoch steht am Dienstag');
+    check(ids('2026-12-30').includes('auto-lekkerland') && !ids('2026-12-29').includes('auto-lekkerland'),
+      'Ferien: Bestellung bleibt am Mittwoch');
+
+    // ---------- ProGas (Zahlen aus den echten Formularen vom 5.11. und 10.11.26) ----------
+    check(ids('2026-11-30').includes('v-progas') && !ids('2026-11-30').includes('auto-gas'), 'ProGas-Aufgabe aus der Vorlage montags, keine doppelte');
+    await load({ mode: 'tasks', heute: '2026-11-30' });
+    click(qa('.trow.auto-gas [data-act=task-go]')[0]);
+    check(d().body.dataset.mode === 'gas' && q('#gasPrev') && q('#gasNow'), 'Aufgabe führt zu ProGas, beim ersten Mal mit Vorwochen-Feld');
+    type('#gasPrev', '62328');
+    type('#gasNow', '64395');
+    type('#gasPrice', '115,9');
+    check(q('#gasPaper').textContent.includes('2067') && q('#gasPaper').textContent.includes('2395,65'), 'Formular: Abgabemenge und Umsatz live');
+    type('#gasAbzug', '302,71');
+    check(q('#gasPaper').textContent.includes('1764,29') && q('#gasPaper').textContent.includes('2044,81'), 'Abzug wie am 5.11.: 1764,29 l, 2044,81 €');
+    click('[data-act=gas-save]');
+    await wait(300);
+    let gas = stored().gas;
+    check(gas.entries.length === 1 && gas.entries[0].liters === 2067 && gas.entries[0].abzug === 302.71 && gas.entries[0].euro === 2044.81
+      && gas.entries[0].prev === 62328 && gas.draft === '' && gas.abzug === '' && gas.price === 115.9, 'Eintrag gespeichert, Eingaben geleert, Preis gemerkt');
+    await load({ mode: 'tasks', heute: '2026-11-30' });
+    check(qa('.trow.auto-gas.done').length === 1, 'Aufgabe ist danach von selbst erledigt');
+
+    // Auswahl des Zählerstands aus allem, was die Texterkennung findet
+    const pick = (runs, prev, typ = 1000) => w().pickReading(runs.map(t => ({ text: t, conf: 80 })), prev, typ);
+    check(pick(['LITER', '115', '64717', '1159'], 64395).value === 64717 && pick(['64717'], 64395).sure, 'Ablesen: passende Zahl gewählt');
+    check(pick(['647173'], 64395).value === 64717, 'Ablesen: Nachkommastelle ohne Komma wird abgeschnitten');
+    check(pick(['64 717', '99999'], 64395).value === 64717, 'Ablesen: getrennte Ziffern werden zusammengesetzt');
+    check(pick(['12345', '640000'], 64395).value === null, 'Ablesen: unplausible Zahlen werden nicht übernommen');
+
+    await load({ mode: 'tasks', heute: '2026-12-07' });
+    click('[data-mode-tab=gas]');
+    check(!q('#gasPrev') && q('#gasPaper').textContent.includes('64395') && q('#gasPrice').value === '115,90',
+      'Nächste Woche: Vorwoche und Preis kommen von selbst');
+    // Foto einer Zähleranzeige (nachgestellt): Gesamtstand 64717 groß, dazu andere Zahlen
+    {
+      const c = d().createElement('canvas'); c.width = 1200; c.height = 900;
+      const g = c.getContext('2d');
+      g.fillStyle = '#d8d8d0'; g.fillRect(0, 0, 1200, 900);
+      g.fillStyle = '#20252b'; g.fillRect(200, 120, 800, 220);
+      g.fillStyle = '#9fe870'; g.font = 'bold 150px monospace'; g.fillText('64717', 330, 290);
+      g.fillStyle = '#222'; g.font = 'bold 60px sans-serif'; g.fillText('EUR 23,18   LITER 20,00', 180, 560); g.fillText('1,159', 480, 700);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+      const dt = new (w().DataTransfer)(); dt.items.add(new (w().File)([blob], 'zaehler.jpg', { type: 'image/jpeg' }));
+      q('#gasInput').files = dt.files;
+      q('#gasInput').dispatchEvent(new (w().Event)('change'));
+    }
+    for (let i = 0; i < 240 && !q('.gas-ocr-msg'); i++) await wait(250);
+    check(stored().gas.draft === '64717' && q('.gas-ocr-msg.ok'), 'Foto: Gesamtstand 64717 abgelesen (' + (q('#gasOcr') && q('#gasOcr').textContent.trim()) + ')');
+    check(q('#gasPaper').textContent.includes('322') && q('#gasPaper').textContent.includes('373,20'), 'Formular vorbereitet: 322 ltr., 373,20 € (wie am 10.11.)');
+    check(q('.gas-photo img'), 'Foto bleibt bis zum Speichern sichtbar');
+    type('#gasNow', '64000');
+    click('[data-act=gas-save]');
+    await wait(200);
+    check(!q('#gasHint').hidden && stored().gas.entries.length === 1, 'Kleinerer Stand als letzte Woche wird nicht gespeichert');
+    type('#gasNow', '64717');
+    click('[data-act=gas-save]');
+    await wait(400);
+    gas = stored().gas;
+    check(gas.entries.length === 2 && gas.entries[1].liters === 322 && gas.entries[1].euro === 373.2 && qa('.gas-row').length === 2 && !q('.gas-photo img'),
+      'Zweite Woche gespeichert, Foto weg');
+    click('[data-act=gas-undo]');
+    await answer(true);
+    check(stored().gas.entries.length === 1 && q('#gasNow').value === '64717', 'Letzten Eintrag löschen holt den Stand zurück ins Feld');
+
+    // ---------- Scroll-Leiste ----------
+    const lang = stored();
+    lang.route = [];
+    for (let i = 0; i < 80; i++) {
+      if (i % 20 === 0) lang.route.push({ id: 'ls' + i, kind: 'section', name: 'Abschnitt ' + (i / 20 + 1), emoji: '' });
+      lang.route.push({ id: 'lp' + i, kind: 'product', name: 'Produkt ' + String(i).padStart(2, '0'), photo: false, soll: null, sup: { lekkerland: true, tabacon: false }, count: { lekkerland: 0, tabacon: 0 } });
+    }
+    w().localStorage.setItem('bestellapp', JSON.stringify(lang));
+    await load();
+    const bar = q('#scrubber');
+    check(!bar.hidden && d().body.classList.contains('has-scrubber'), 'Lange Liste: Scroll-Leiste ist da');
+    const r = bar.getBoundingClientRect();
+    const pe = (type, y) => bar.dispatchEvent(new (w().PointerEvent)(type, { bubbles: true, clientX: r.left + 20, clientY: y, pointerId: 1 }));
+    pe('pointerdown', r.bottom - 2);
+    const max = d().documentElement.scrollHeight - w().innerHeight;
+    check(Math.abs(w().scrollY - max) < 5 && q('.scrub-bubble').textContent === 'Abschnitt 4', 'Leiste unten antippen springt ans Ende, Blase zeigt den Abschnitt');
+    pe('pointermove', r.top + r.height / 2);
+    check(w().scrollY > max * 0.3 && w().scrollY < max * 0.7, 'Ziehen in die Mitte scrollt in die Mitte');
+    pe('pointerup', r.top + r.height / 2);
+    check(q('.scrub-bubble').hidden, 'Loslassen blendet die Blase aus');
+    click('[data-mode-tab=tasks]');
+    check(q('#scrubber').hidden, 'In den Aufgaben keine Scroll-Leiste');
 
     // ---------- Offline-Speicher ----------
     const cacheName = (await w().caches.keys()).find(k => k.startsWith('bestellapp'));
