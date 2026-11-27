@@ -73,7 +73,7 @@ function renderGas() {
       <div class="day-date">⛽ ProGas <span class="today-pill">KW ${kwOf(today)}</span></div>
       <p class="hint">${doneThisWeek
         ? '✓ Diese Woche ist schon gespeichert. Die Werte stehen unten im Verlauf.'
-        : 'An der Säule die obere Anzeige fotografieren. Workie liest den Stand ab und füllt das Formular vor.'}</p>
+        : 'An der Säule die Anzeige fotografieren (alle Felder drauf). Workie liest den Gesamtstand im Feld „Abgabe Liter“ ab und füllt das Formular vor.'}</p>
     </div>
 
     <div class="gas-photo">
@@ -407,6 +407,233 @@ function removeBlobs(px, w, h) {
   }
 }
 
+// ---------- 7-Segment-Leser für die Hectronic-Säule ----------
+// Die Säule zeigt dunkle Segment-Ziffern auf grün beleuchteten LCD-Feldern (Betrag EUR, Abgabe Liter, Preis).
+// Tesseract kennt solche Ziffern kaum, deshalb: grüne Felder suchen, Ziffern über die Spalten trennen und
+// je Ziffer prüfen, welche der 7 Segmente dunkel sind. Ergebnis: [{ text, conf, box }] je Feld.
+//    a
+//  f   b
+//    g
+//  e   c
+//    d
+const SEGMENTE = { abcdef: '0', bc: '1', abdeg: '2', abcdg: '3', bcfg: '4', acdfg: '5', acdefg: '6', abc: '7', abcdefg: '8', abcdfg: '9', abcf: '7', cdefg: '6', abcfg: '9' };
+const SEG_ZONEN = { // x0, x1, y0, y1 als Anteil der Ziffernbox
+  a: [0.25, 0.75, 0, 0.16], b: [0.7, 1, 0.12, 0.44], c: [0.7, 1, 0.56, 0.88], d: [0.25, 0.75, 0.84, 1],
+  e: [0, 0.3, 0.56, 0.88], f: [0, 0.3, 0.12, 0.44], g: [0.25, 0.75, 0.42, 0.58],
+};
+
+// Nur für tests/ocr-debug.html: Schwarz/Weiß-Bild eines Feldes mit Spaltengruppen (blau) und Ziffernboxen (rot)
+function segDebugBild(dark, fw, fh, blobs, ziffern) {
+  const c = document.createElement('canvas');
+  c.width = fw;
+  c.height = fh;
+  const ctx = c.getContext('2d');
+  const id = ctx.createImageData(fw, fh);
+  for (let i = 0; i < fw * fh; i++) {
+    const v = dark[i] ? 0 : 255;
+    id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = v;
+    id.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  ctx.strokeStyle = 'blue';
+  for (const [a, b] of blobs) ctx.strokeRect(a, 1, b - a, fh - 2);
+  ctx.strokeStyle = 'red';
+  for (const z of ziffern) ctx.strokeRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
+  return c.toDataURL('image/png');
+}
+
+function segmentLesen(img, maxW = 900, debug = null) {
+  const scale = Math.min(1, maxW / img.width);
+  const W = Math.round(img.width * scale), H = Math.round(img.height * scale);
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, W, H);
+  const px = ctx.getImageData(0, 0, W, H).data;
+  const R = i => px[i * 4], G = i => px[i * 4 + 1], B = i => px[i * 4 + 2];
+  // Beleuchtetes LCD: hell und grünlich (Grün deutlich über Rot; bei Spiegelung eher grau-türkis, Edelstahl ist neutral)
+  const lcd = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) lcd[i] = G(i) > 70 && G(i) - R(i) > 10 ? 1 : 0;
+  if (debug) debug.push(segDebugBild(lcd.map(v => 1 - v), W, H, [], []));
+  // Zusammenhängende grüne Flächen. Große Ziffern zerteilen ein Feld in mehrere Stücke, deshalb werden danach
+  // alle Stücke, die auf gleicher Höhe nebeneinander liegen, zu einem Feld zusammengefasst.
+  const seen = new Uint8Array(W * H);
+  const stack = new Int32Array(W * H);
+  const stuecke = [];
+  for (let s = 0; s < W * H; s++) {
+    if (!lcd[s] || seen[s]) continue;
+    let top = 0, n = 0, x0 = W, x1 = 0, y0 = H, y1 = 0;
+    stack[top++] = s;
+    seen[s] = 1;
+    while (top) {
+      const i = stack[--top];
+      n++;
+      const x = i % W, y = (i - x) / W;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) {
+        if (j >= 0 && lcd[j] && !seen[j]) {
+          seen[j] = 1;
+          stack[top++] = j;
+        }
+      }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (n > W * H * 0.0004) stuecke.push({ x0, x1, y0, y1, n });
+  }
+  // Stücke zusammenfassen: senkrecht zu mindestens 60 % überlappend und waagrecht nah beieinander
+  const gruppe = stuecke.map((_, i) => i);
+  const wurzel = i => (gruppe[i] === i ? i : (gruppe[i] = wurzel(gruppe[i])));
+  for (let i = 0; i < stuecke.length; i++)
+    for (let j = i + 1; j < stuecke.length; j++) {
+      const a = stuecke[i], b = stuecke[j];
+      const ueber = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+      const luecke = Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1);
+      if (ueber > 0.6 * Math.min(a.y1 - a.y0, b.y1 - b.y0) && luecke < W * 0.08) gruppe[wurzel(i)] = wurzel(j);
+    }
+  const box = new Map();
+  stuecke.forEach((s, i) => {
+    const k = wurzel(i);
+    const g = box.get(k);
+    box.set(k, g ? { x0: Math.min(g.x0, s.x0), x1: Math.max(g.x1, s.x1), y0: Math.min(g.y0, s.y0), y1: Math.max(g.y1, s.y1), n: g.n + s.n } : { ...s });
+  });
+  // Ein Feld ist deutlich breiter als hoch und überwiegend grün
+  const felder = [...box.values()].filter(f => {
+    const bw = f.x1 - f.x0 + 1, bh = f.y1 - f.y0 + 1;
+    return bw > W * 0.15 && bh > H * 0.03 && bw > bh * 1.5 && f.n > bw * bh * 0.3;
+  });
+  const out = [];
+  for (const f of felder) {
+    const fw = f.x1 - f.x0 + 1, fh = f.y1 - f.y0 + 1;
+    const v = (x, y) => G((f.y0 + y) * W + f.x0 + x);
+    // Je Spalte: wo beginnt und endet das grüne Feld? Bei schrägem Foto ragt sonst der schwarze Rahmen ins Feld.
+    // Geglättet über die Nachbarspalten, damit Ziffern, die fast bis an den Rand reichen, nicht stören.
+    const roh = [new Array(fw).fill(-1), new Array(fw).fill(-1)];
+    for (let x = 0; x < fw; x++)
+      for (let y = 0; y < fh; y++) if (lcd[(f.y0 + y) * W + f.x0 + x]) {
+        if (roh[0][x] < 0) roh[0][x] = y;
+        roh[1][x] = y;
+      }
+    const k = Math.max(3, Math.round(fw * 0.04));
+    const glatt = (arr, q) => arr.map((_, x) => {
+      const w = arr.slice(Math.max(0, x - k), x + k + 1).filter(y => y >= 0).sort((p, q2) => p - q2);
+      return w.length ? w[Math.min(w.length - 1, Math.floor(w.length * q))] : -1;
+    });
+    const oben = glatt(roh[0], 0.25), unten = glatt(roh[1], 0.75);
+    const rand = Math.max(2, Math.round(fh * 0.04)); // dünne Rahmenlinie oben und unten am Feld auslassen
+    const drin = (x, y) => oben[x] >= 0 && y >= oben[x] + rand && y <= unten[x] - rand;
+    // Dunkel = deutlich dunkler als der Mittelwert der Umgebung im Feld (Spiegelungen sind großflächig und fallen so raus)
+    const sum = new Float64Array((fw + 1) * (fh + 1)), cnt = new Float64Array((fw + 1) * (fh + 1));
+    for (let y = 0; y < fh; y++) {
+      let row = 0, rc = 0;
+      for (let x = 0; x < fw; x++) {
+        if (drin(x, y)) (row += v(x, y)), rc++;
+        sum[(y + 1) * (fw + 1) + x + 1] = sum[y * (fw + 1) + x + 1] + row;
+        cnt[(y + 1) * (fw + 1) + x + 1] = cnt[y * (fw + 1) + x + 1] + rc;
+      }
+    }
+    const r = Math.max(6, Math.round(fh * 0.45));
+    const box = (a, x, y) => {
+      const ya = Math.max(0, y - r), yb = Math.min(fh, y + r + 1), xa = Math.max(0, x - r), xb = Math.min(fw, x + r + 1);
+      return a[yb * (fw + 1) + xb] - a[ya * (fw + 1) + xb] - a[yb * (fw + 1) + xa] + a[ya * (fw + 1) + xa];
+    };
+    const dark = new Uint8Array(fw * fh);
+    for (let y = 0; y < fh; y++)
+      for (let x = 0; x < fw; x++) if (drin(x, y)) dark[y * fw + x] = v(x, y) < (box(sum, x, y) / Math.max(1, box(cnt, x, y))) * 0.78 ? 1 : 0;
+    // Spalten mit Tinte zu Ziffern zusammenfassen (kleine Lücken überbrücken)
+    const mx = Math.round(fw * 0.015);
+    const colInk = new Array(fw).fill(0);
+    for (let x = mx; x < fw - mx; x++) for (let y = 0; y < fh; y++) colInk[x] += dark[y * fw + x];
+    const minCol = Math.max(2, fh * 0.04);
+    const blobs = [];
+    let start = -1, gap = 0;
+    for (let x = mx; x <= fw - mx; x++) {
+      const ink = x < fw - mx && colInk[x] >= minCol;
+      if (ink) {
+        if (start < 0) start = x;
+        gap = 0;
+      } else if (start >= 0 && ++gap > Math.max(2, fw * 0.006)) {
+        blobs.push([start, x - gap]);
+        start = -1;
+        gap = 0;
+      }
+    }
+    if (start >= 0) blobs.push([start, fw - mx - 1]);
+    // Höhe je Ziffer
+    let ziffern = [];
+    for (const [a, b] of blobs) {
+      let ya = fh, yb = 0, n = 0;
+      for (let y = 0; y < fh; y++) for (let x = a; x <= b; x++) if (dark[y * fw + x]) {
+        n++;
+        if (y < ya) ya = y;
+        if (y > yb) yb = y;
+      }
+      if (yb - ya + 1 >= fh * 0.4 && n > 10) ziffern.push({ x0: a, x1: b, y0: ya, y1: yb });
+    }
+    if (!ziffern.length) continue;
+    const median = arr => arr.slice().sort((p, q) => p - q)[Math.floor(arr.length / 2)];
+    const breite = median(ziffern.map(z => z.x1 - z.x0 + 1));
+    // Schmale Striche direkt an der Feldkante sind Rahmen oder Schatten, keine 1
+    const maxH0 = Math.max(...ziffern.map(z => z.y1 - z.y0 + 1));
+    ziffern = ziffern.filter(z => !((z.x0 <= mx + 2 || z.x1 >= fw - mx - 3) && (z.x1 - z.x0 + 1 < breite * 0.5 || z.x1 - z.x0 + 1 < maxH0 * 0.25)));
+    if (!ziffern.length) continue;
+    if (debug) debug.push(segDebugBild(dark, fw, fh, blobs, ziffern));
+    // Ober- und Unterkante der Ziffernreihe als Gerade durch die hohen Ziffern (gilt auch bei schrägem Foto;
+    // 4, 7 und 1 sind kürzer, weil ihnen oben bzw. unten ein Balken fehlt)
+    const maxH = Math.max(...ziffern.map(z => z.y1 - z.y0 + 1));
+    const hohe = ziffern.filter(z => z.y1 - z.y0 + 1 >= maxH * 0.85);
+    const gerade = key => {
+      const pts = hohe.map(z => [(z.x0 + z.x1) / 2, z[key]]);
+      if (pts.length < 2) return () => pts[0][1];
+      const mxp = pts.reduce((s, p) => s + p[0], 0) / pts.length, myp = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+      const sxx = pts.reduce((s, p) => s + (p[0] - mxp) ** 2, 0);
+      const m = sxx ? pts.reduce((s, p) => s + (p[0] - mxp) * (p[1] - myp), 0) / sxx : 0;
+      return x => myp + m * (x - mxp);
+    };
+    const kopf = gerade('y0'), fuss = gerade('y1');
+    let text = '', sicher = 1;
+    for (const z of ziffern) {
+      const zw = z.x1 - z.x0 + 1;
+      const cx = (z.x0 + z.x1) / 2;
+      const y0 = Math.round(kopf(cx)), hoehe = Math.round(fuss(cx)) - y0 + 1;
+      // Eine 1 besteht nur aus den rechten Segmenten und ist viel schmaler als die anderen Ziffern
+      if (zw < Math.max(breite, hoehe * 0.45) * 0.45) {
+        text += '1';
+        continue;
+      }
+      const x0 = z.x0;
+      // Wie dunkel ist jedes Segment (0 = leer, 1 = voll)? Ein voller Balken füllt seine Zone etwa zur Hälfte.
+      const dunkel = {};
+      for (const [s, [ax, bx, ay, by]] of Object.entries(SEG_ZONEN)) {
+        let n = 0, t = 0;
+        for (let y = Math.round(y0 + ay * hoehe); y < Math.round(y0 + by * hoehe); y++)
+          for (let x = Math.round(x0 + ax * zw); x < Math.round(x0 + bx * zw); x++) {
+            if (y < 0 || y >= fh) continue;
+            t++;
+            n += dark[y * fw + x];
+          }
+        dunkel[s] = t ? Math.min(1, n / t / 0.4) : 0;
+      }
+      // Gewichtet vergleichen statt ja/nein: ein durch Spiegelung schwacher Balken zählt noch halb,
+      // ein klar leerer Balken spricht deutlich gegen Ziffern, die ihn brauchen
+      const wertung = Object.entries(SEGMENTE).map(([k, d]) => [d, [...'abcdefg'].reduce((p, s) => p + (k.includes(s) ? dunkel[s] : 1 - dunkel[s]), 0)])
+        .sort((p, q) => q[1] - p[1]);
+      const [best, punkte] = wertung[0];
+      const zweite = wertung.find(([d]) => d !== best)[1];
+      text += punkte >= 5 ? best : '?';
+      sicher *= Math.min(1, 0.5 + (punkte - zweite)); // knapper Abstand zur nächstbesten Ziffer = unsicherer
+    }
+    const feldBox = { x: f.x0 / scale, y: f.y0 / scale, w: fw / scale, h: fh / scale };
+    if (/^\d+$/.test(text)) out.push({ text, conf: Math.round(95 * sicher), box: feldBox });
+    // Eine Stelle unlesbar (z. B. Spiegelung): die lesbaren Teile trotzdem anbieten, aber unsicher
+    else for (const teil of text.split('?')) if (teil.length >= 3) out.push({ text: teil, conf: Math.round(40 * sicher), box: feldBox });
+  }
+  return out;
+}
+
 // Aus allen erkannten Ziffernfolgen den wahrscheinlichsten Zählerstand wählen.
 // runs: [{ text, conf }]; prev: Stand der Vorwoche oder null; typical: übliche Wochenmenge.
 // Ergebnis: { value, sure, others } – sure nur, wenn der Wert zur Vorwoche passt.
@@ -445,19 +672,27 @@ async function readMeter(blob) {
   ocr = { busy: true, text: 'Lese den Zählerstand …' };
   gasRefresh();
   try {
-    const worker = await ocrReady();
     const img = await createImageBitmap(blob);
     const prev = gasPrev();
+    // Zuerst der Segment-Leser für die LCD-Felder der Säule (schnell, ohne Download)
     const runs = [];
-    let r = null;
-    for (let i = 0; i < OCR_PASSES.length; i++) {
-      ocr.text = `Lese den Zählerstand … ${Math.round((100 * i) / OCR_PASSES.length)} %`;
-      if ($('#gasOcr')) $('#gasOcr').innerHTML = ocrHtml();
-      const { data } = await worker.recognize(ocrVariant(img, OCR_PASSES[i]));
-      for (const l of data.lines || []) runs.push({ text: l.text, conf: l.confidence });
-      for (const wd of data.words || []) runs.push({ text: wd.text, conf: wd.confidence });
-      r = pickReading(runs, prev, gasTypical());
-      if (r.sure && i >= 1) break; // passt zur Vorwoche und wurde schon in zwei Varianten gesucht
+    for (const z of [900, 600, 1300]) {
+      runs.push(...segmentLesen(img, z));
+      if (pickReading(runs, prev, gasTypical()).value !== null) break;
+    }
+    let r = pickReading(runs, prev, gasTypical());
+    // Nur wenn dort nichts Passendes stand: allgemeine Texterkennung (z. B. andere Anzeige oder Foto vom Papier)
+    if (r.value === null) {
+      const worker = await ocrReady();
+      for (let i = 0; i < OCR_PASSES.length; i++) {
+        ocr.text = `Lese den Zählerstand … ${Math.round((100 * i) / OCR_PASSES.length)} %`;
+        if ($('#gasOcr')) $('#gasOcr').innerHTML = ocrHtml();
+        const { data } = await worker.recognize(ocrVariant(img, OCR_PASSES[i]));
+        for (const l of data.lines || []) runs.push({ text: l.text, conf: l.confidence });
+        for (const wd of data.words || []) runs.push({ text: wd.text, conf: wd.confidence });
+        r = pickReading(runs, prev, gasTypical());
+        if (r.sure && i >= 1) break; // passt zur Vorwoche und wurde schon in zwei Varianten gesucht
+      }
     }
     if (img.close) img.close();
     if (r.value !== null) {

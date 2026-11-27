@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<iframe id="app" style="width:412px;height:900px"></iframe>
+<script>
+// Fehlersuche beim Ablesen: schickt ein Foto aus tests/fotos/ (?foto=saeule-66049.jpg) durch den Segment-Leser
+// und meldet das Ergebnis samt Schwarz/Weiß-Bildern als JSON an server.ps1 (tests/result.txt).
+// ?variante=drehen|hell|dunkel|unscharf verändert das Foto vorher.
+const p = new URLSearchParams(location.search);
+const foto = p.get('foto') || 'saeule-66049.jpg';
+const frame = document.getElementById('app');
+frame.onload = async () => {
+  const w = frame.contentWindow;
+  const out = { foto, variante: p.get('variante') };
+  try {
+    let img = await w.createImageBitmap(await (await fetch('fotos/' + foto)).blob());
+    if (p.get('variante')) {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d');
+      g.fillStyle = '#888'; g.fillRect(0, 0, c.width, c.height);
+      const v = p.get('variante');
+      if (v === 'drehen') { g.translate(c.width / 2, c.height / 2); g.rotate(0.052); g.translate(-c.width / 2, -c.height / 2); }
+      if (v === 'hell') g.filter = 'brightness(1.25)';
+      if (v === 'dunkel') g.filter = 'brightness(0.65)';
+      if (v === 'unscharf') g.filter = 'blur(1.5px)';
+      g.drawImage(img, 0, 0);
+      img = await w.createImageBitmap(c);
+    }
+    const dbg = [];
+    out.seg = w.segmentLesen(img, 900, dbg).map(r => r.text + ' (' + r.conf + ')');
+    out.bilder = dbg;
+  } catch (e) { out.error = e.stack; }
+  fetch('/__result', { method: 'POST', body: JSON.stringify(out) });
+};
+frame.src = '../index.html';
+</script>

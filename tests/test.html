@@ -51,6 +51,21 @@ async function fill(name, { sup, soll, photo = false } = {}) {
     await wait(400);
   }
 }
+// 7-Segment-Ziffern zeichnen wie an der Hectronic-Säule (rechtsbündig, rechte Kante bei xr)
+const SEG7 = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+function segZiffern(g, text, xr, y, dw = 50, dh = 110, t = 10, gap = 14) {
+  [...text].forEach((z, i) => {
+    const x = xr - (text.length - i) * (dw + gap);
+    const s = SEG7[z];
+    if (s.includes('a')) g.fillRect(x + t, y, dw - 2 * t, t);
+    if (s.includes('g')) g.fillRect(x + t, y + dh / 2 - t / 2, dw - 2 * t, t);
+    if (s.includes('d')) g.fillRect(x + t, y + dh - t, dw - 2 * t, t);
+    if (s.includes('f')) g.fillRect(x, y + t, t, dh / 2 - t * 1.5);
+    if (s.includes('b')) g.fillRect(x + dw - t, y + t, t, dh / 2 - t * 1.5);
+    if (s.includes('e')) g.fillRect(x, y + dh / 2 + t / 2, t, dh / 2 - t * 1.5);
+    if (s.includes('c')) g.fillRect(x + dw - t, y + dh / 2 + t / 2, t, dh / 2 - t * 1.5);
+  });
+}
 // Nachgestelltes Foto einer Zähleranzeige an ProGas schicken und warten, bis Workie es gelesen hat.
 // led = helle Leuchtziffern auf dunklem Grund, lcd = dunkle Ziffern auf hellem Feld; leicht schräg und unscharf
 async function meterPhoto(number, style) {
@@ -61,8 +76,10 @@ async function meterPhoto(number, style) {
   g.translate(600, 300); g.rotate(-0.035); g.translate(-600, -300);
   g.filter = 'blur(1.2px)';
   g.fillStyle = '#2a2d31'; g.fillRect(170, 110, 860, 260);
-  g.fillStyle = style === 'lcd' ? '#b9c6a6' : '#14181c'; g.fillRect(210, 150, 780, 180);
-  g.fillStyle = style === 'lcd' ? '#1c2418' : '#9fe870'; g.font = 'bold 140px monospace'; g.fillText(number, 330, 295);
+  g.fillStyle = style === 'lcd' ? '#a9d3a0' : '#14181c'; g.fillRect(210, 150, 780, 180);
+  // lcd = wie an eurer Säule: dunkle 7-Segment-Ziffern auf grünem Feld; led = helle Schriftziffern (für die Texterkennung)
+  if (style === 'lcd') { g.fillStyle = '#1c2418'; segZiffern(g, number, 960, 175, 70, 130, 13, 20); }
+  else { g.fillStyle = '#9fe870'; g.font = 'bold 140px monospace'; g.fillText(number, 330, 295); }
   g.restore();
   g.fillStyle = '#222'; g.font = 'bold 56px sans-serif'; g.fillText('EUR 23,18   LITER 20,00', 170, 560); g.fillText('1,159', 480, 700);
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
@@ -447,6 +464,48 @@ async function reset() {
     await load({ mode: 'tasks', heute: '2026-11-30' });
     check(qa('.trow.auto-gas.done').length === 1, 'Aufgabe ist danach von selbst erledigt');
 
+
+    // ---------- Echte Säule (Hectronic, 7-Segment-LCD), Foto vom 27.11.26: Gesamtstand 66049 ----------
+    {
+      const W = w();
+      const foto = await W.createImageBitmap(await (await fetch('fotos/saeule-66049.jpg')).blob());
+      const variante = async (fn, breite = foto.width) => {
+        const c = d().createElement('canvas');
+        c.width = breite; c.height = Math.round(foto.height * breite / foto.width);
+        const g = c.getContext('2d');
+        g.fillStyle = '#888'; g.fillRect(0, 0, c.width, c.height);
+        fn(g, c);
+        return W.createImageBitmap(c);
+      };
+      const lies = async bild => W.pickReading(W.segmentLesen(bild, 900), 64717, 1000).value;
+      const plain = (g, c) => g.drawImage(foto, 0, 0, c.width, c.height);
+      const ergebnisse = {
+        original: await lies(foto),
+        'gedreht +3°': await lies(await variante((g, c) => { g.translate(c.width / 2, c.height / 2); g.rotate(0.052); g.translate(-c.width / 2, -c.height / 2); plain(g, c); })),
+        'gedreht −3°': await lies(await variante((g, c) => { g.translate(c.width / 2, c.height / 2); g.rotate(-0.052); g.translate(-c.width / 2, -c.height / 2); plain(g, c); })),
+        dunkler: await lies(await variante((g, c) => { g.filter = 'brightness(0.65)'; plain(g, c); })),
+        heller: await lies(await variante((g, c) => { g.filter = 'brightness(1.25)'; plain(g, c); })),
+        unscharf: await lies(await variante((g, c) => { g.filter = 'blur(1.5px)'; plain(g, c); })),
+        'groß (1600 px)': await lies(await variante(plain, 1600)),
+        'klein (450 px)': await lies(await variante(plain, 450)),
+      };
+      const falsch = Object.entries(ergebnisse).filter(([, v]) => v !== 66049);
+      check(!falsch.length, 'Säulenfoto: 66049 in allen Varianten' + (falsch.length ? ' – falsch: ' + JSON.stringify(falsch) : ''));
+      check(W.segmentLesen(foto).map(r => r.text).join('|') === '009|66049', 'Säulenfoto: beide Felder gelesen (009 EUR, 66049 Liter)');
+      // Alle Ziffern auf einer nachgebauten Segment-Anzeige (im echten Foto kommen nicht alle vor)
+      const lcd = async text => {
+        const c = d().createElement('canvas'); c.width = 900; c.height = 500;
+        const g = c.getContext('2d');
+        g.fillStyle = '#b9bcbf'; g.fillRect(0, 0, 900, 500);
+        g.fillStyle = '#15181a'; g.fillRect(60, 100, 780, 260);
+        g.fillStyle = '#9fd49a'; g.fillRect(90, 140, 720, 180);
+        g.fillStyle = '#1f2a1f';
+        segZiffern(g, text, 790, 170);
+        return W.segmentLesen(await W.createImageBitmap(c)).map(r => r.text).join('|');
+      };
+      const alle = [await lcd('1234567890'), await lcd('81170'), await lcd('70315')];
+      check(alle.join(' ') === '1234567890 81170 70315', 'Segment-Anzeige: alle Ziffern 0–9 richtig (' + alle.join(' ') + ')');
+    }
     // Auswahl des Zählerstands aus allem, was die Texterkennung findet
     const pick = (runs, prev, typ = 1000) => w().pickReading(runs.map(t => ({ text: t, conf: 80 })), prev, typ);
     check(pick(['LITER', '115', '64717', '1159'], 64395).value === 64717 && pick(['64717'], 64395).sure, 'Ablesen: passende Zahl gewählt');
@@ -484,6 +543,20 @@ async function reset() {
     click('[data-act=gas-discard]');
     await answer(true);
     check(stored().gas.draft === '' && !q('.gas-photo img') && stored().gas.entries.length === 1 && !q('[data-act=gas-discard]'), 'Verwerfen löscht Foto und Eingabe');
+
+    // Ganzer Ablauf mit dem echten Säulenfoto (Vorwoche ist hier 64395)
+    {
+      const blob = await (await fetch('fotos/saeule-66049.jpg')).blob();
+      const dt = new (w().DataTransfer)(); dt.items.add(new (w().File)([blob], 'saeule.jpg', { type: 'image/jpeg' }));
+      q('#gasInput').files = dt.files;
+      q('#gasInput').dispatchEvent(new (w().Event)('change'));
+      await wait(300);
+      for (let i = 0; i < 240 && !q('.gas-ocr-msg'); i++) await wait(250);
+    }
+    check(stored().gas.draft === '66049' && q('.gas-ocr-msg.ok') && q('#gasPaper').textContent.includes('1654') && q('#gasPaper').textContent.includes('1916,99'),
+      'Echtes Säulenfoto: 66049 abgelesen, Formular mit 1654 ltr. und 1916,99 € vorbereitet');
+    click('[data-act=gas-discard]');
+    await answer(true);
 
     // Montag vergessen: Aufgabe steht dienstags noch da (nur heute), Workie rechnet vom letzten Stand
     await load({ mode: 'tasks', heute: '2026-12-08' });

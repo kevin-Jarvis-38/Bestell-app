@@ -17,8 +17,10 @@ Die App startet immer bei den Aufgaben von heute.
 
 ## ProGas (`gas.js`)
 
-- An der Autogas-Säule in der App die obere Anzeige (wöchentlicher Zählwerk-Gesamtstand) fotografieren. Workie liest
-  den Stand selbst ab (Tesseract.js, läuft offline auf dem Handy, Dateien in `ocr/`, Lizenz in `ocr/LICENSE-tesseract.txt`)
+- An der Autogas-Säule (Hectronic, 7-Segment-LCD) in der App die Anzeige fotografieren; der Gesamtstand steht im Feld
+  „Abgabe Liter“. Workie liest ihn mit einem eigenen Segment-Leser (`segmentLesen`: grüne LCD-Felder finden, Ziffern
+  trennen, je Ziffer die 7 Balken gewichtet auswerten). Nur wenn der nichts Passendes findet, liest
+  Tesseract.js als Rückfall (offline auf dem Handy, Dateien in `ocr/`, Lizenz in `ocr/LICENSE-tesseract.txt`)
   und nimmt nur eine Zahl, die zur Vorwoche passt (größer, höchstens 8000 l mehr). Andere gefundene Zahlen stehen zum
   Antippen darunter; eintippen geht immer.
 - „Fürs Formular“ zeigt alles in der Reihenfolge des Formulars „Meldung für PROGAS – Autogas – Verkäufe“, ohne
@@ -32,6 +34,8 @@ Die App startet immer bei den Aufgaben von heute.
   der Stand davor. „Verwerfen“ wirft Foto und Eingabe weg, ohne zu speichern.
 - Die Aufgabe „ProGas: Daten der Autogas-Säule übermitteln“ aus der Vorlage führt hierher und ist von selbst erledigt,
   sobald der Stand der Woche gespeichert ist. Gas-Daten sind in Sicherungen und Wiederherstellungspunkten enthalten.
+- Testfotos liegen in `tests/fotos/` (echte Säule vom 27.11.26: 66049). `tests/ocr-debug.html?foto=…` zeigt bei der
+  Fehlersuche, was der Segment-Leser sieht (Ergebnis über `server.ps1` in `tests/result.txt`).
 - Die Texterkennung (ca. 11 MB) holt das Handy beim ersten Öffnen von ProGas und hebt sie im Offline-Speicher
   `workie-ocr-1` auf.
 
