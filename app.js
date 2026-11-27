@@ -35,7 +35,8 @@ const TRASH = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" strok
 //         Produkte mit Zähler > 0; abgehakt ist ein Produkt, solange seine Menge noch der beim Abhaken entspricht.
 // tasks:  eigene Aufgaben { items: [{ id, title, repeat, date, weekday, shift, created, lastDone }],
 //         done: { "JJJJ-MM-TT": [ids] }, seed: Version der eingespielten Vorlage }, siehe aufgaben.js.
-// gas:    ProGas (Autogas-Säule) { price: Verkaufspreis je 100 l, draft: angefangener Zählerstand, abzug: Liter-Abzug,
+// gas:    ProGas (Autogas-Säule) { price: Verkaufspreis je 100 l, draft: angefangener Zählerstand, abzug: Fehltankung,
+//         prevDraft: Stand der Vorwoche, solange es noch keinen Eintrag gibt,
 //         entries: [{ id, day, reading, prev, price, liters, abzug, euro }] (älteste zuerst) }, siehe gas.js.
 
 const emptyOrder = () => ({ started: null, done: {} });
@@ -43,7 +44,7 @@ const GAS_PHOTO = 'gas-zaehler'; // Foto vom Gaszähler, bis der Zählerstand ge
 
 function emptyState() {
   const s = {
-    v: 3, route: [], orders: {}, tasks: { items: [], done: {} }, gas: { price: null, draft: '', abzug: '', entries: [] },
+    v: 3, route: [], orders: {}, tasks: { items: [], done: {} }, gas: { price: null, draft: '', abzug: '', prevDraft: '', entries: [] },
     ui: { mode: 'tasks', supplier: SUPPLIERS[0].key, view: 'count', scroll: {}, lastBackup: null, newSup: null },
   };
   for (const sup of SUPPLIERS) s.orders[sup.key] = emptyOrder();
@@ -76,11 +77,12 @@ function normalizeTasks(t) {
 
 function normalizeGas(g) {
   const num = x => (typeof x === 'number' && isFinite(x) ? x : null);
-  const out = { price: null, draft: '', abzug: '', entries: [] };
+  const out = { price: null, draft: '', abzug: '', prevDraft: '', entries: [] };
   if (!g || typeof g !== 'object') return out;
   out.price = num(g.price);
   out.draft = typeof g.draft === 'string' ? g.draft : '';
   out.abzug = typeof g.abzug === 'string' ? g.abzug : '';
+  out.prevDraft = typeof g.prevDraft === 'string' ? g.prevDraft : '';
   for (const e of Array.isArray(g.entries) ? g.entries : []) {
     if (!e || !e.id || !/^\d{4}-\d{2}-\d{2}$/.test(e.day) || num(e.reading) === null) continue;
     out.entries.push({ id: String(e.id), day: e.day, reading: e.reading, prev: num(e.prev), price: num(e.price), liters: num(e.liters), abzug: num(e.abzug), euro: num(e.euro) });

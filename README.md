@@ -23,10 +23,13 @@ Die App startet immer bei den Aufgaben von heute.
   Antippen darunter; eintippen geht immer.
 - „Fürs Formular“ zeigt alles in der Reihenfolge des Formulars „Meldung für PROGAS – Autogas – Verkäufe“, ohne
   Tausenderpunkt, zum Abschreiben im Büro: Datum, Zählerstand Vorwoche, Gesamtstand, Abgabemenge, Preis pro 100 ltr, Umsatz.
-- Abgabemenge = Gesamtstand − Zählerstand Vorwoche, Umsatz = (Abgabemenge − Abzug) × Preis pro 100 ltr ÷ 100.
-  Der Abzug ist optional (am 5.11.26 waren es 302,71 l).
+- Abgabemenge = Gesamtstand − Zählerstand Vorwoche, Umsatz = (Abgabemenge − Fehltankung) × Preis pro 100 ltr ÷ 100.
+  Die Fehltankung ist optional (am 5.11.26 beim Eichen der Säule 302,71 l).
 - Workie merkt sich Vorwoche, Preis und angefangene Eingaben; beim allerersten Mal wird die Vorwoche abgefragt.
-- Verlauf aller Wochen mit „Teilen“, „Letzten Eintrag löschen“ holt einen vertippten Stand zurück ins Feld.
+  Als Vorwoche gilt immer die letzte gespeicherte Übermittlung: Wurde ein Montag vergessen, rechnet Workie ab dort
+  (mit Hinweis), und die ProGas-Aufgabe bleibt an den Arbeitstagen der Woche stehen, bis gespeichert ist.
+- Verlauf aller Übermittlungen mit „Teilen“. Die neueste lässt sich löschen (z. B. ein Test), danach gilt wieder
+  der Stand davor. „Verwerfen“ wirft Foto und Eingabe weg, ohne zu speichern.
 - Die Aufgabe „ProGas: Daten der Autogas-Säule übermitteln“ aus der Vorlage führt hierher und ist von selbst erledigt,
   sobald der Stand der Woche gespeichert ist. Gas-Daten sind in Sicherungen und Wiederherstellungspunkten enthalten.
 - Die Texterkennung (ca. 11 MB) holt das Handy beim ersten Öffnen von ProGas und hebt sie im Offline-Speicher

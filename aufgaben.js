@@ -111,9 +111,18 @@ function appliesOn(t, k) {
   return false;
 }
 
+// ProGas am Montag vergessen: die Aufgabe steht heute (an jedem Arbeitstag der Woche) weiter da, bis gespeichert ist
+function gasStillOpen(t, k) {
+  if (t.id !== GAS_TASK || k !== todayKey() || dayInfo(k).kind !== 'work' || gasDoneInWeek(k)) return false;
+  const mon = mondayOf(k);
+  // (auch, wenn der Montag ein Feiertag war)
+  for (let d = mon; d < k; d = addDays(d, 1)) if (appliesOn(t, d) || (t.repeat === 'weekly' && weekday(d) === t.weekday)) return true;
+  return false;
+}
+
 // Reihenfolge: eigene Aufgaben, dann Auffüllen und Bestellungen, zum Schluss das Ende des Arbeitstags
 function tasksFor(k) {
-  const items = state.tasks.items.filter(t => appliesOn(t, k));
+  const items = state.tasks.items.filter(t => appliesOn(t, k) || gasStillOpen(t, k));
   return [...items.filter(t => !t.endOfDay), ...autoTasks(k), ...items.filter(t => t.endOfDay)];
 }
 const EVERY_LABEL = { 7: 'jede Woche', 14: 'alle 2 Wochen', 21: 'alle 3 Wochen', 28: 'alle 4 Wochen' };
@@ -268,7 +277,8 @@ function taskRow({ t, k, late }) {
   const go = t.auto || (t.id === GAS_TASK ? 'gas' : null); // wohin ein Tipp auf die Aufgabe führt
   if (go === 'gas') {
     const last = state.gas.entries[state.gas.entries.length - 1];
-    meta = gasDoneInWeek(k) ? 'Zählerstand ist eingetragen' : last ? `letzter Stand ${fmtShort(last.day)}` : 'Zählerstand eintragen, Workie rechnet';
+    const since = appliesOn(t, k) ? '' : `seit ${WD_LONG[t.weekday ?? 1]} offen · `;
+    meta = gasDoneInWeek(k) ? 'Zählerstand ist eingetragen' : since + (last ? `letzte Übermittlung ${fmtShort(last.day)}` : 'Foto machen, Workie rechnet');
   } else if (t.auto) {
     const items = orderItems(t.auto);
     const entered = items.filter(p => isDone(p, t.auto)).length;

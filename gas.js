@@ -52,15 +52,14 @@ const kwOf = k => {
 };
 // Wurde in der Woche von k schon ein Zählerstand gespeichert?
 const gasDoneInWeek = k => state.gas.entries.some(e => mondayOf(e.day) === mondayOf(k));
-const gasPrev = () => (lastGas() ? lastGas().reading : parseNum(gasPrevDraft));
+// Vorwoche = immer der zuletzt gespeicherte Stand, auch wenn dazwischen eine Meldung vergessen wurde
+const gasPrev = () => (lastGas() ? lastGas().reading : parseNum(state.gas.prevDraft));
 // Typische Wochenmenge (Mittel der letzten Wochen) hilft beim Ablesen, zwischen mehreren Zahlen zu wählen
 function gasTypical() {
   const l = state.gas.entries.slice(-6).map(e => e.liters).filter(x => x !== null && x > 0);
   return l.length ? l.reduce((a, b) => a + b, 0) / l.length : 1000;
 }
 
-// „Zählerstand Vorwoche“ gibt es nur beim allerersten Mal; bis zum Speichern bleibt er im Speicher
-let gasPrevDraft = '';
 // Ablesen vom Foto: { busy, text, sure, value, others }
 let ocr = null;
 
@@ -90,7 +89,7 @@ function renderGas() {
 
     <div class="gas-form">
       ${last ? '' : `<label class="field">Zählerstand Vorwoche
-          <input id="gasPrev" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="z. B. 64717" value="${esc(gasPrevDraft)}">
+          <input id="gasPrev" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="z. B. 64717" value="${esc(g.prevDraft)}">
         </label>
         <p class="hint">Nur beim ersten Mal nötig. Ab dann merkt sich Workie den Stand jede Woche selbst.</p>`}
       <label class="field">Wöchentlicher Zählwerk-Gesamtstand
@@ -109,14 +108,17 @@ function renderGas() {
     </div>
 
     <div class="sec">📝 Fürs Formular</div>
+    ${last && daysBetween(last.day, today) > 9
+      ? `<p class="gas-gap">⏰ Letzte Übermittlung am ${esc(fmtShort(last.day))}, vor ${daysBetween(last.day, today)} Tagen. Workie rechnet ab diesem Stand, die Abgabemenge umfasst also alles seitdem.</p>`
+      : ''}
     <div class="gas-paper" id="gasPaper">${paperHtml()}</div>
     <p class="hint error" id="gasHint" hidden></p>
     <button class="btn primary big" data-act="gas-save">Stimmt so – speichern</button>
+    ${g.draft || g.abzug || gasPhotoUrl ? '<button class="btn big ghost" data-act="gas-discard">Verwerfen (nichts speichern)</button>' : ''}
 
     ${g.entries.length ? `
-      <div class="sec">📒 Bisherige Wochen</div>
-      <ul class="list gas-list">${g.entries.slice().reverse().map(gasRow).join('')}</ul>
-      <button class="btn big ghost danger" data-act="gas-undo">Letzten Eintrag löschen</button>` : ''}`;
+      <div class="sec">📒 Bisherige Übermittlungen</div>
+      <ul class="list gas-list">${g.entries.slice().reverse().map(gasRow).join('')}</ul>` : ''}`;
   ocrPrefetch();
 }
 
@@ -139,7 +141,7 @@ function paperHtml() {
   const plain = (x, d) => fmtNum(x, d).replace(/\./g, ''); // ohne Tausenderpunkt, wie auf dem Papier
   return `
     <div class="pline"><span>Datum</span>${val(fmtFormDay(todayKey()), '')}</div>
-    <div class="pline"><span>Zählerstand Vorwoche</span>${val(prev === null ? null : plain(prev))}</div>
+    <div class="pline"><span>Zählerstand Vorwoche${lastGas() ? `<small class="pfrom">letzte Übermittlung ${esc(fmtShort(lastGas().day))}</small>` : ''}</span>${val(prev === null ? null : plain(prev))}</div>
     <div class="pline strong"><span>wöchentlicher Zählwerk Gesamtstand</span>${val(reading === null ? null : plain(reading))}</div>
     <div class="pline"><span>= Abgabemenge</span>${val(r ? plain(r.liters) : null)}</div>
     ${abzug ? `<div class="pline sub"><span>− Fehltankung ${plain(abzug)} ltr.</span>${val(r ? plain(r.net) : null)}</div>` : ''}
@@ -152,7 +154,10 @@ function gasRow(e, i) {
     <li class="gas-row${i === 0 ? ' newest' : ''}">
       <div class="gas-row-head">
         <b>${esc(fmtShort(e.day))} · KW ${kwOf(e.day)}</b>
-        <button class="btn small" data-act="gas-share" data-gas="${esc(e.id)}">Teilen</button>
+        <span class="gas-row-btns">
+          ${i === 0 ? `<button class="btn small ghost danger" data-act="gas-del" data-gas="${esc(e.id)}">Löschen</button>` : ''}
+          <button class="btn small" data-act="gas-share" data-gas="${esc(e.id)}">Teilen</button>
+        </span>
       </div>
       <div class="gas-row-nums">
         <span>Abgabemenge<b>${e.liters === null ? '–' : fmtNum(e.liters) + ' l'}</b></span>
@@ -193,7 +198,7 @@ async function gasSave() {
   g.entries.push({ id: newId(), day: today, reading, prev, price: g.price, liters, abzug, euro });
   g.draft = '';
   g.abzug = '';
-  gasPrevDraft = '';
+  g.prevDraft = '';
   ocr = null;
   save();
   deletePhoto(GAS_PHOTO).catch(console.error);
@@ -205,20 +210,34 @@ async function gasSave() {
   scrollTo(0, 0);
 }
 
-async function gasUndo() {
+// Löschen geht nur beim neuesten Eintrag (z. B. eine Test-Übermittlung), damit die Kette Vorwoche → Gesamtstand stimmt.
+// Danach gilt wieder der Stand davor als Vorwoche.
+async function gasDelete(id) {
   const last = lastGas();
-  if (!last || !await ask({
-    title: 'Letzten Eintrag löschen?',
-    text: `Der Eintrag vom ${fmtShort(last.day)} (Gesamtstand ${fmtNum(last.reading)} l) wird gelöscht. Der Stand kommt wieder ins Eingabefeld.`,
+  if (!last || last.id !== id || !await ask({
+    title: 'Eintrag löschen?',
+    text: `Die Übermittlung vom ${fmtShort(last.day)} (Gesamtstand ${fmtNum(last.reading)} l, ${last.euro === null ? '–' : fmtEuro(last.euro)}) wird gelöscht. `
+      + (last.prev !== null ? `Als Vorwoche gilt dann wieder ${fmtNum(last.prev)} l.` : ''),
     yes: 'Löschen',
     no: 'Abbrechen',
     danger: true,
   })) return;
   state.gas.entries.pop();
-  state.gas.draft = inputNum(last.reading);
-  state.gas.abzug = last.abzug ? inputNum(last.abzug) : '';
-  if (!state.gas.entries.length && last.prev !== null) gasPrevDraft = inputNum(last.prev);
+  if (!state.gas.entries.length && last.prev !== null) state.gas.prevDraft = inputNum(last.prev);
   save();
+  renderGas();
+  updateTaskBadge();
+}
+
+// Foto und angefangene Eingaben wegwerfen, ohne etwas zu speichern
+async function gasDiscard() {
+  if (!await ask({ title: 'Verwerfen?', text: 'Das Foto und der eingetragene Gesamtstand werden gelöscht. Gespeichert wird nichts.', yes: 'Verwerfen', no: 'Abbrechen', danger: true })) return;
+  state.gas.draft = '';
+  state.gas.abzug = '';
+  ocr = null;
+  save();
+  deletePhoto(GAS_PHOTO).catch(console.error);
+  gasPhotoLoaded(null);
   renderGas();
 }
 
@@ -498,7 +517,8 @@ main.addEventListener('click', e => {
     case 'gas-cam': return gasPickPhoto(true);
     case 'gas-gal': return gasPickPhoto(false);
     case 'gas-save': return gasSave();
-    case 'gas-undo': return gasUndo();
+    case 'gas-del': return gasDelete(b.dataset.gas);
+    case 'gas-discard': return gasDiscard();
     case 'gas-share': return gasShare(b.dataset.gas);
     case 'gas-pick':
       state.gas.draft = b.dataset.n;
@@ -513,7 +533,7 @@ main.addEventListener('input', e => {
   if (state.ui.mode !== 'gas') return;
   const g = state.gas;
   if (e.target.id === 'gasNow') g.draft = e.target.value;
-  else if (e.target.id === 'gasPrev') gasPrevDraft = e.target.value;
+  else if (e.target.id === 'gasPrev') g.prevDraft = e.target.value;
   else if (e.target.id === 'gasPrice') g.price = parseNum(e.target.value);
   else if (e.target.id === 'gasAbzug') g.abzug = e.target.value;
   else return;

@@ -472,9 +472,32 @@ async function reset() {
     gas = stored().gas;
     check(gas.entries.length === 2 && gas.entries[1].liters === 322 && gas.entries[1].euro === 373.2 && qa('.gas-row').length === 2 && !q('.gas-photo img'),
       'Zweite Woche gespeichert, Foto weg');
-    click('[data-act=gas-undo]');
+    // Test-Übermittlung wieder löschen: nur der neueste Eintrag, danach gilt wieder der Stand davor
+    check(qa('.gas-row [data-act=gas-del]').length === 1 && qa('.gas-row')[0].querySelector('[data-act=gas-del]'), 'Löschen nur beim neuesten Eintrag');
+    click('[data-act=gas-del]');
+    check(q('#askText').textContent.includes('64.395'), 'Löschen nennt die Vorwoche, die dann wieder gilt');
     await answer(true);
-    check(stored().gas.entries.length === 1 && q('#gasNow').value === '64717', 'Letzten Eintrag löschen holt den Stand zurück ins Feld');
+    check(stored().gas.entries.length === 1 && stored().gas.draft === '' && q('#gasPaper').textContent.includes('64395'), 'Eintrag gelöscht, Feld leer, Vorwoche wieder 64395');
+
+    // Verwerfen: Foto und Eingabe weg, nichts gespeichert
+    await meterPhoto('64717', 'led');
+    click('[data-act=gas-discard]');
+    await answer(true);
+    check(stored().gas.draft === '' && !q('.gas-photo img') && stored().gas.entries.length === 1 && !q('[data-act=gas-discard]'), 'Verwerfen löscht Foto und Eingabe');
+
+    // Montag vergessen: Aufgabe steht dienstags noch da (nur heute), Workie rechnet vom letzten Stand
+    await load({ mode: 'tasks', heute: '2026-12-08' });
+    check(ids('2026-12-08').includes('v-progas') && !ids('2026-12-09').includes('v-progas'), 'Montag vergessen: ProGas steht am Dienstag noch da');
+    check(qa('.trow.auto-gas')[0].textContent.includes('seit Montag offen'), 'Aufgabe sagt „seit Montag offen“');
+    await load({ mode: 'tasks', heute: '2026-12-15' });
+    click('[data-mode-tab=gas]');
+    check(q('.gas-gap') && q('.gas-gap').textContent.includes('vor 15 Tagen') && q('#gasPaper').textContent.includes('64395'),
+      'Eine Woche ganz vergessen: Hinweis, gerechnet ab der letzten Übermittlung');
+
+    // Auch den allerersten Eintrag löschen: die eingegebene Vorwoche bleibt erhalten
+    click('[data-act=gas-del]');
+    await answer(true);
+    check(!stored().gas.entries.length && q('#gasPrev') && q('#gasPrev').value === '62328', 'Ersten Eintrag gelöscht: Vorwoche 62328 steht wieder im Feld');
 
     // ---------- Scroll-Leiste ----------
     const lang = stored();
