@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.5';
+const VERSION = '3.6';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -36,7 +36,7 @@ const TRASH = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" strok
 // tasks:  eigene Aufgaben { items: [{ id, title, repeat, date, weekday, shift, created, lastDone }],
 //         done: { "JJJJ-MM-TT": [ids] }, seed: Version der eingespielten Vorlage }, siehe aufgaben.js.
 // gas:    ProGas (Autogas-Säule) { price: Verkaufspreis je 100 l, draft: angefangener Zählerstand, abzug: Fehltankung,
-//         prevDraft: Stand der Vorwoche, solange es noch keinen Eintrag gibt,
+//         prevDraft: Stand der Vorwoche, solange es noch keinen Eintrag gibt, seed: eingespielte Papiermeldungen,
 //         entries: [{ id, day, reading, prev, price, liters, abzug, euro }] (älteste zuerst) }, siehe gas.js.
 
 const emptyOrder = () => ({ started: null, done: {} });
@@ -44,7 +44,7 @@ const GAS_PHOTO = 'gas-zaehler'; // Foto vom Gaszähler, bis der Zählerstand ge
 
 function emptyState() {
   const s = {
-    v: 3, route: [], orders: {}, tasks: { items: [], done: {} }, gas: { price: null, draft: '', abzug: '', prevDraft: '', entries: [] },
+    v: 3, route: [], orders: {}, tasks: { items: [], done: {} }, gas: { price: null, draft: '', abzug: '', prevDraft: '', seed: 0, entries: [] },
     ui: { mode: 'tasks', supplier: SUPPLIERS[0].key, view: 'count', scroll: {}, lastBackup: null, newSup: null },
   };
   for (const sup of SUPPLIERS) s.orders[sup.key] = emptyOrder();
@@ -77,12 +77,13 @@ function normalizeTasks(t) {
 
 function normalizeGas(g) {
   const num = x => (typeof x === 'number' && isFinite(x) ? x : null);
-  const out = { price: null, draft: '', abzug: '', prevDraft: '', entries: [] };
+  const out = { price: null, draft: '', abzug: '', prevDraft: '', seed: 0, entries: [] };
   if (!g || typeof g !== 'object') return out;
   out.price = num(g.price);
   out.draft = typeof g.draft === 'string' ? g.draft : '';
   out.abzug = typeof g.abzug === 'string' ? g.abzug : '';
   out.prevDraft = typeof g.prevDraft === 'string' ? g.prevDraft : '';
+  out.seed = Number.isInteger(g.seed) ? g.seed : 0;
   for (const e of Array.isArray(g.entries) ? g.entries : []) {
     if (!e || !e.id || !/^\d{4}-\d{2}-\d{2}$/.test(e.day) || num(e.reading) === null) continue;
     out.entries.push({ id: String(e.id), day: e.day, reading: e.reading, prev: num(e.prev), price: num(e.price), liters: num(e.liters), abzug: num(e.abzug), euro: num(e.euro) });
@@ -1235,6 +1236,7 @@ $('#importInput').addEventListener('change', async e => {
 async function init() {
   save(); // hält einen eventuell umgebauten alten Stand sofort fest
   seedTasks();
+  seedGas();
   render();
   try {
     const photos = await loadAllPhotos();

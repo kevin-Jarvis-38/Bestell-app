@@ -12,6 +12,24 @@ const GAS_TASK = 'v-progas'; // die Aufgabe aus der Vorlage führt hierher und i
 const GAS_PHOTO_MAX = 1600; // größer als Produktfotos, damit man die Ziffern noch lesen kann
 const GAS_MAX_WEEK = 8000; // mehr Liter pro Woche gelten beim Ablesen als Lesefehler
 
+// Die letzten Meldungen auf Papier (Formulare vom 5.11. und 10.11.26), damit Workie gleich ab dem richtigen Stand
+// rechnet und der Preis schon drinsteht. Wird einmal eingespielt (gas.seed), und nur für Tage vor dem ersten
+// eigenen Eintrag – so bleibt alles, was schon in Workie gespeichert ist, unverändert.
+const GAS_SEED = 1;
+const GAS_PAPIER = [
+  { id: 'papier-2026-11-05', day: '2026-11-05', reading: 64395, prev: 62328, price: 115.9, liters: 2067, abzug: 302.71, euro: 2044.81 },
+  { id: 'papier-2026-11-10', day: '2026-11-10', reading: 64717, prev: 64395, price: 115.9, liters: 322, abzug: null, euro: 373.2 },
+];
+function seedGas() {
+  const g = state.gas;
+  if (g.seed >= GAS_SEED) return;
+  const first = g.entries.length ? g.entries[0].day : '9999-12-31';
+  g.entries.unshift(...GAS_PAPIER.filter(e => e.day < first).map(e => ({ ...e })));
+  if (g.price === null) g.price = GAS_PAPIER[GAS_PAPIER.length - 1].price;
+  g.seed = GAS_SEED;
+  save();
+}
+
 let gasPhotoUrl = null;
 function gasPhotoLoaded(blob) {
   if (gasPhotoUrl) URL.revokeObjectURL(gasPhotoUrl);
@@ -67,6 +85,11 @@ function renderGas() {
   const g = state.gas;
   const last = lastGas();
   const today = todayKey();
+  // Preis leer gemacht oder nie eingetragen: der zuletzt gemeldete gilt weiter
+  if (g.price === null && last && last.price !== null) {
+    g.price = last.price;
+    save();
+  }
   const doneThisWeek = gasDoneInWeek(today);
   main.innerHTML = `
     <div class="day-card">
@@ -98,6 +121,7 @@ function renderGas() {
       <label class="field">Verkaufspreis pro 100 ltr (€)
         <input id="gasPrice" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="z. B. 115,90" value="${g.price === null ? '' : esc(g.price.toFixed(2).replace('.', ','))}">
       </label>
+      <p class="hint">Bleibt für die nächsten Wochen drin, bis du ihn hier änderst.</p>
       <details class="gas-abzug"${g.abzug ? ' open' : ''}>
         <summary>Fehltankung abziehen (z. B. beim Eichen)</summary>
         <label class="field">Fehltankung in Litern

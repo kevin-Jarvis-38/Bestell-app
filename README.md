@@ -27,7 +27,10 @@ Die App startet immer bei den Aufgaben von heute.
   Tausenderpunkt, zum Abschreiben im Büro: Datum, Zählerstand Vorwoche, Gesamtstand, Abgabemenge, Preis pro 100 ltr, Umsatz.
 - Abgabemenge = Gesamtstand − Zählerstand Vorwoche, Umsatz = (Abgabemenge − Fehltankung) × Preis pro 100 ltr ÷ 100.
   Die Fehltankung ist optional (am 5.11.26 beim Eichen der Säule 302,71 l).
-- Workie merkt sich Vorwoche, Preis und angefangene Eingaben; beim allerersten Mal wird die Vorwoche abgefragt.
+- Die Papiermeldungen vom 5.11. und 10.11.26 sind einmalig als Verlauf eingespielt (`GAS_PAPIER`, nur vor dem ersten
+  eigenen Eintrag), damit Vorwoche (64717) und Preis (115,90) gleich stimmen. Der Preis bleibt stehen, bis er geändert
+  wird (auch ohne Speichern).
+- Workie merkt sich Vorwoche, Preis und angefangene Eingaben; ohne Verlauf wird die Vorwoche abgefragt.
   Als Vorwoche gilt immer die letzte gespeicherte Übermittlung: Wurde ein Montag vergessen, rechnet Workie ab dort
   (mit Hinweis), und die ProGas-Aufgabe bleibt an den Arbeitstagen der Woche stehen, bis gespeichert ist.
 - Verlauf aller Übermittlungen mit „Teilen“. Die neueste lässt sich löschen (z. B. ein Test), danach gilt wieder
