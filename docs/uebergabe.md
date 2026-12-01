@@ -3,6 +3,14 @@
 Neueste Einträge oben. Jeder Eintrag: Datum · wer · was erledigt · was offen / in Arbeit.
 Vor dem Arbeiten lesen, nach dem Arbeiten ergänzen (siehe AGENTS.md).
 
+## 01.12.2026 · Claude Code
+
+**Erledigt:** Branch-Präfix für ChatGPT von `chatgpt/` auf `gpt/` umgestellt (`AGENTS.md`). Damit gelten in allen
+Projekten und in Jarvis-Memory dieselben Namen: `gpt/<thema>` für ChatGPT, `claude/<thema>` für Claude. Kevins
+Entscheidung vom 01.12.2026. Keine App-Datei geändert.
+
+**Offen:** nichts.
+
 ## 27.11.2026 (Nachtrag) · Claude Code
 
 **Geklärt:** Am 17.11. und 24.11. gab es KEINE Meldungen (vergessen). Die Übermittlung vom 27.11. in der App ist
