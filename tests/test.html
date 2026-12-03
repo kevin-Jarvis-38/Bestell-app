@@ -235,17 +235,80 @@ async function reset() {
     check(q('canvas.confetti') && !q('#allDone').hidden, 'Konfetti beim letzten Haken');
     check(d().querySelector('meta[name=theme-color]').content === '#1c7ed6', 'Statusleiste in Tabacon-Blau');
 
-    // ---------- Bestellliste löschen ----------
-    click('[data-act=clear-order]');
-    check(q('#askTitle').textContent === 'Bestellliste löschen?', 'Bestellliste löschen fragt nach');
+    // ---------- Bestellliste löschen: als abgeschickt speichern, verwerfen oder abbrechen ----------
+    const hist = () => stored().history || [];
+    const histText = e => e.items.map(i => i.qty + 'x ' + i.name).join('|');
+    check(!q('[data-act=history]'), 'Ohne gespeicherte Bestellungen kein Knopf "Frühere Bestellungen"');
+    click('[data-act=clear-order]'); await wait(100);
+    check(q('#clearDlg').open && q('#clearTitle').textContent.includes('Tabacon') && q('#clearText').textContent.includes('3 Produkte')
+      && ['save', 'discard', ''].every(v => q(`#clearDlg button[value="${v}"]`)), 'Bestellliste löschen bietet Speichern, Verwerfen und Abbrechen');
+    click('#clearDlg button[value=""]'); await wait(250);
+    check(!q('#clearDlg').open && !q('#askDlg').open && orderList() === '2x Brötchen|1x Croissant|2x Marlboro Rot' && !hist().length,
+      'Abbrechen lässt Bestellung und Zähler stehen, kein Historieneintrag');
+    click('[data-act=clear-order]'); await wait(100);
+    click('#clearDlg [value=discard]'); await wait(250);
+    check(q('#askDlg').open && q('#askTitle').textContent === 'Bestellliste löschen?', 'Verwerfen fragt wie bisher noch einmal nach');
     await answer(false);
-    check(orderList().startsWith('2x Brötchen'), 'Abbrechen lässt alles stehen');
-    click('[data-act=clear-order]');
+    check(orderList() === '2x Brötchen|1x Croissant|2x Marlboro Rot' && !hist().length, 'Verwerfen abgebrochen: alles bleibt stehen');
+
+    // Speicherfehler: kein Eintrag, und die Bestellung geht nicht verloren
+    {
+      const W = w();
+      const origSet = W.Storage.prototype.setItem, origAlert = W.alert;
+      let alerted = '';
+      W.alert = m => { alerted = String(m); };
+      W.Storage.prototype.setItem = function () { throw new Error('Speicher voll'); };
+      click('[data-act=clear-order]'); await wait(100);
+      click('#clearDlg [value=save]'); await wait(250);
+      W.Storage.prototype.setItem = origSet;
+      W.alert = origAlert;
+      const st = W.eval('state');
+      check(alerted.includes('nicht gespeichert') && !st.history.length && st.route.find(e => e.id === broe).count.tabacon === 2
+        && orderList() === '2x Brötchen|1x Croissant|2x Marlboro Rot' && stored().route.find(e => e.id === broe).count.tabacon === 2,
+        'Speicherfehler beim Speichern: Hinweis, kein Eintrag, Bestellliste bleibt stehen');
+    }
+
+    click('[data-act=clear-order]'); await wait(100);
+    click('#clearDlg [value=save]'); await wait(250);
+    s = stored();
+    check(s.history.length === 1 && s.history[0].sup === 'tabacon' && Number.isFinite(s.history[0].at) && Math.abs(Date.now() - s.history[0].at) < 60000
+      && histText(s.history[0]) === '2x Brötchen|1x Croissant|2x Marlboro Rot' && s.history[0].items[0].id === broe
+      && s.history[0].items[2].id === marl, 'Als abgeschickt speichern: genau die Tabacon-Bestellung mit Zeit, Produkt-ID, Name und Menge');
+    check(s.route.filter(e => e.kind === 'product').every(p => p.count.tabacon === 0) && Object.keys(s.orders.tabacon.done).length === 0,
+      'Danach sind die Tabacon-Zähler auf 0');
+    check(s.route.find(e => e.id === broe).count.lekkerland === 3 && s.ui.view === 'count', 'Lekkerland bleibt unberührt, zurück zu Durchgehen');
+
+    // Lekkerland: erst verwerfen (kein Eintrag), dann eine neue Bestellung speichern
+    click('[data-sup-tab=lekkerland]');
+    click('[data-view-tab=order]');
+    check(orderList() === '3x Brötchen' && q('[data-act=history]').textContent.trim() === 'Frühere Bestellungen', 'Lekkerland: Knopf ohne eigene Einträge');
+    click('[data-act=clear-order]'); await wait(100);
+    click('#clearDlg [value=discard]'); await wait(250);
     await answer(true);
     s = stored();
-    check(s.route.filter(e => e.kind === 'product').every(p => p.count.tabacon === 0) && Object.keys(s.orders.tabacon.done).length === 0,
-      'Bestellliste löschen setzt Tabacon-Zähler auf 0');
-    check(s.route.find(e => e.id === broe).count.lekkerland === 3 && s.ui.view === 'count', 'Lekkerland bleibt unberührt, zurück zu Durchgehen');
+    check(s.history.length === 1 && s.route.find(e => e.id === broe).count.lekkerland === 0 && s.route.find(e => e.id === broe).count.tabacon === 0,
+      'Verwerfen: Lekkerland-Zähler auf 0, kein Historieneintrag');
+    click(`[data-id="${broe}"] [data-act=plus]`); click(`[data-id="${broe}"] [data-act=plus]`);
+    click('[data-view-tab=order]');
+    click('[data-act=clear-order]'); await wait(100);
+    click('#clearDlg [value=save]'); await wait(250);
+    s = stored();
+    check(s.history.length === 2 && s.history[1].sup === 'lekkerland' && histText(s.history[1]) === '2x Brötchen' && histText(s.history[0]).includes('Marlboro'),
+      'Lekkerland-Bestellung getrennt von Tabacon gespeichert');
+
+    // Ansicht „Frühere Bestellungen“, auch nach einem Neustart
+    await load();
+    click('[data-view-tab=order]');
+    check(q('.empty [data-act=history]') && q('[data-act=history]').textContent.includes('(1)'), 'Leere Bestellliste zeigt "Frühere Bestellungen (1)"');
+    click('[data-act=history]'); await wait(100);
+    check(q('#histDlg').open && q('#histTabs [aria-selected=true]').textContent === 'Lekkerland' && qa('#histList .hist').length === 1
+      && q('#histList .hist').textContent.includes('2×') && q('#histList').textContent.includes('Brötchen') && !q('#histList').textContent.includes('Marlboro'),
+      'Nach Neustart: Lekkerland zeigt nur die eigene Bestellung');
+    click('#histTabs [data-hsup=tabacon]');
+    check(qa('#histList .hist').length === 1 && q('#histList').textContent.includes('2×Marlboro Rot') && q('#histList').textContent.includes('1×Croissant')
+      && /\d{2}\.\d{2}\.\d{4}/.test(q('#histList h3').textContent), 'Tabacon-Reiter zeigt die Tabacon-Bestellung mit Datum und Mengen');
+    click('#histDlg [value=close]'); await wait(100);
+    click('[data-view-tab=count]');
 
     // ---------- Sicherungs-Erinnerung ----------
     check(q('.notice'), 'Erinnerung, wenn noch nie gesichert');
@@ -284,6 +347,7 @@ async function reset() {
     await answer(true); await wait(600);
     check(names().includes('Brötchen') && q(`[data-id="${broe}"] img`), 'Gelöschtes Produkt samt Foto ist zurück');
     check((await w().readKeys('punkte')).length === 2, 'Stand vor dem Zurückholen wurde gesichert');
+    check(hist().length === 2 && hist()[0].sup === 'tabacon' && hist()[1].sup === 'lekkerland', 'Wiederherstellungspunkt enthält die Bestellhistorie');
 
     // ---------- Schichtplan und Bestelltage ----------
     step('Aufgaben');
@@ -620,6 +684,46 @@ async function reset() {
     check(q('.scrub-bubble').hidden, 'Loslassen blendet die Blase aus');
     click('[data-mode-tab=tasks]');
     check(q('#scrubber').hidden, 'In den Aufgaben keine Scroll-Leiste');
+
+    // ---------- Bestellhistorie in Sicherung und Wiederherstellung ----------
+    {
+      const W = w();
+      const n0 = W.normalize({});
+      const n1 = W.normalize({ history: [{ sup: 'gibtsnicht', at: 1, items: [] }, { sup: 'tabacon', at: 5, items: [{ id: 'p', name: 'A', qty: '2' }, { id: 'q', name: 'B', qty: 0 }] }, 'Unsinn'] });
+      check(Array.isArray(n0.history) && !n0.history.length && n1.history.length === 1 && histText(n1.history[0]) === '2x A',
+        'Normalisieren: fehlende Historie wird leer, kaputte Einträge fallen weg');
+      let exported = null;
+      const origUrl = W.URL.createObjectURL;
+      W.URL.createObjectURL = b => { if (b && b.type === 'application/json') exported = b; return origUrl.call(W.URL, b); };
+      click('#menuBtn'); await wait(200);
+      click('#exportBtn'); await wait(600);
+      W.URL.createObjectURL = origUrl;
+      click('#menuDlg [value=close]'); await wait(100);
+      const backup = JSON.parse(await exported.text());
+      check(backup.history.length === 2 && backup.history[0].sup === 'tabacon' && histText(backup.history[1]) === '2x Brötchen', 'Gespeicherte Sicherung enthält die Bestellhistorie');
+      const importFile = async data => {
+        const dt = new W.DataTransfer(); dt.items.add(new W.File([JSON.stringify(data)], 'sicherung.json', { type: 'application/json' }));
+        q('#importInput').files = dt.files;
+        q('#importInput').dispatchEvent(new W.Event('change'));
+        await wait(300);
+        await answer(true);
+        await wait(600);
+      };
+      // Historie auf dem Handy leeren, dann die Sicherung laden
+      W.localStorage.setItem('bestellapp', JSON.stringify({ ...stored(), history: [] }));
+      await load();
+      check(!hist().length, 'Historie geleert');
+      await importFile(backup);
+      check(hist().length === 2 && hist().map(e => e.id).join() === backup.history.map(e => e.id).join() && histText(hist()[0]) === histText(backup.history[0]),
+        'Sicherung laden bringt die Bestellhistorie zurück');
+      // Alte Sicherung ohne Historienfeld
+      const alt = { ...backup };
+      delete alt.history;
+      await importFile(alt);
+      s = stored();
+      check(Array.isArray(s.history) && !s.history.length && s.route.length === backup.route.length && s.tasks.items.length === backup.tasks.items.length
+        && s.gas.entries.length === backup.gas.entries.length, 'Alte Sicherung ohne Historie: leere Historie, übrige Daten vollständig');
+    }
 
     // ---------- Offline-Speicher ----------
     const cacheName = (await w().caches.keys()).find(k => k.startsWith('bestellapp'));

@@ -52,7 +52,12 @@ Die App startet immer bei den Aufgaben von heute.
 - **Bestellliste:** entsteht live aus den Zählern (alles > 0, alphabetisch). Nachträglich gezählte Produkte erscheinen
   sofort. Abhaken, was am PC eingegeben ist (wird durchgestrichen, in „Durchgehen“ steht „✓ eingegeben“); ändert sich
   danach die Menge, verschwindet der Haken und es steht „geändert, vorher …“ dabei. Per „Teilen“ als Text verschicken.
-- **Bestellliste löschen** (mit Sicherheitsabfrage) setzt die Zähler dieses Lieferanten auf 0 – erst dann.
+- **Bestellliste löschen** fragt: „Als abgeschickt speichern“ (Bestellung mit Datum/Zeit, Produkt-ID, Name und Menge
+  kommt in die Historie, danach gehen die Zähler auf 0), „Verwerfen“ (mit Sicherheitsabfrage, ohne Historie) oder
+  „Abbrechen“. Klappt das Speichern nicht, bleibt die Bestellliste stehen.
+- **Frühere Bestellungen:** Knopf in der Bestellliste, getrennt nach Lekkerland und Tabacon, neueste oben. Die Historie
+  liegt nur auf dem Handy und ist in Sicherungen und Wiederherstellungspunkten enthalten; ältere Sicherungen ohne
+  Historie laden mit leerer Historie.
 - Alles wird sofort auf dem Handy gespeichert. Sicherung über das Wolken-Symbol oben rechts; die App erinnert daran,
   wenn die letzte Sicherung älter als 7 Tage ist.
 - **Wiederherstellungspunkte:** einmal pro Woche legt die App beim Öffnen selbst eine Kopie von allem an (die letzten 4),
