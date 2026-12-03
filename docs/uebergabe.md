@@ -3,6 +3,21 @@
 Neueste Einträge oben. Jeder Eintrag: Datum · wer · was erledigt · was offen / in Arbeit.
 Vor dem Arbeiten lesen, nach dem Arbeiten ergänzen (siehe AGENTS.md).
 
+## 03.12.2026 · Claude Code (Auftrag TASK-20261203-007)
+
+**Erledigt:**
+- Neue Planungsunterlage `docs/automatisierung-testkatalog.md`: Ist-Zustand (Dateien, Datenstrukturen), Testkatalog
+  (ca. 80 Fälle: Kassenvorschläge, Rundgang, Artikelzuordnung, Neuanlage, Gebinde „10x22“, Preisvergleich,
+  Barcode-Historie, amtlicher Tabak-VK, Bestellhistorie/Warenkorb, Lieferschein-OCR/Wareneingang),
+  Machbarkeitsmatrix Kasse/Tabacon/Lekkerland, Risiken, Stufenplan.
+- Keine App-Datei geändert (kein `CACHE`-/`VERSION`-Wechsel nötig). Tests nicht gelaufen, da keine Laufzeitänderung.
+
+**Offen:**
+- Recherche: Kassensystem und Exportmöglichkeit; Import/Schnellerfassung und Nutzungsbedingungen der Webshops von
+  Tabacon und Lekkerland (ohne Internet nicht geprüft).
+- Entscheidungen Kevin: erster Schritt (Vorschlag: Bestellhistorie), eigener Ist-Bestand ja/nein, zentrale
+  Synchronisierung ja/nein.
+
 ## 27.11.2026 (Nachtrag) · Claude Code
 
 **Geklärt:** Am 17.11. und 24.11. gab es KEINE Meldungen (vergessen). Die Übermittlung vom 27.11. in der App ist
