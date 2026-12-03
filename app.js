@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.6';
+const VERSION = '3.7';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -38,13 +38,15 @@ const TRASH = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" strok
 // gas:    ProGas (Autogas-Säule) { price: Verkaufspreis je 100 l, draft: angefangener Zählerstand, abzug: Fehltankung,
 //         prevDraft: Stand der Vorwoche, solange es noch keinen Eintrag gibt, seed: eingespielte Papiermeldungen,
 //         entries: [{ id, day, reading, prev, price, liters, abzug, euro }] (älteste zuerst) }, siehe gas.js.
+// history: abgeschickte Bestellungen [{ id, sup, at, started, items: [{ id, name, qty }] }] (älteste zuerst).
+//         Name und Menge sind der Stand beim Speichern, damit spätere Umbenennungen die Historie nicht ändern.
 
 const emptyOrder = () => ({ started: null, done: {} });
 const GAS_PHOTO = 'gas-zaehler'; // Foto vom Gaszähler, bis der Zählerstand gespeichert ist (IndexedDB „fotos“)
 
 function emptyState() {
   const s = {
-    v: 3, route: [], orders: {}, tasks: { items: [], done: {} }, gas: { price: null, draft: '', abzug: '', prevDraft: '', seed: 0, entries: [] },
+    v: 3, route: [], orders: {}, tasks: { items: [], done: {} }, gas: { price: null, draft: '', abzug: '', prevDraft: '', seed: 0, entries: [] }, history: [],
     ui: { mode: 'tasks', supplier: SUPPLIERS[0].key, view: 'count', scroll: {}, lastBackup: null, newSup: null },
   };
   for (const sup of SUPPLIERS) s.orders[sup.key] = emptyOrder();
@@ -89,6 +91,23 @@ function normalizeGas(g) {
     out.entries.push({ id: String(e.id), day: e.day, reading: e.reading, prev: num(e.prev), price: num(e.price), liters: num(e.liters), abzug: num(e.abzug), euro: num(e.euro) });
   }
   out.entries.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  return out;
+}
+
+// Ältere Stände und Sicherungen haben keine Historie: dann ist sie leer
+function normalizeHistory(h) {
+  const out = [];
+  for (const e of Array.isArray(h) ? h : []) {
+    if (!e || typeof e !== 'object' || !SUPPLIERS.some(s => s.key === e.sup) || !Number.isFinite(e.at)) continue;
+    const items = [];
+    for (const it of Array.isArray(e.items) ? e.items : []) {
+      const qty = parseInt(it && it.qty, 10);
+      if (!it || !it.id || !(qty > 0)) continue;
+      items.push({ id: String(it.id), name: String(it.name || ''), qty });
+    }
+    out.push({ id: e.id ? String(e.id) : newId(), sup: e.sup, at: e.at, started: Number.isFinite(e.started) ? e.started : null, items });
+  }
+  out.sort((a, b) => a.at - b.at);
   return out;
 }
 
@@ -158,6 +177,7 @@ function normalize(s) {
   }
   out.tasks = normalizeTasks(s.tasks);
   out.gas = normalizeGas(s.gas);
+  out.history = normalizeHistory(s.history);
   if (out.ui.mode !== 'order' && out.ui.mode !== 'gas') out.ui.mode = 'tasks';
   if (!SUPPLIERS.some(x => x.key === out.ui.supplier)) out.ui.supplier = SUPPLIERS[0].key;
   if (out.ui.view !== 'order') out.ui.view = 'count';
@@ -182,12 +202,20 @@ function loadState() {
   return emptyState();
 }
 
-function save() {
+// Gibt den Fehler zurück, wenn das Speichern nicht geklappt hat (sonst null)
+function persist() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return null;
   } catch (e) {
-    alert('Speichern hat nicht geklappt: ' + e.message);
+    return e;
   }
+}
+
+function save() {
+  const err = persist();
+  if (err) alert('Speichern hat nicht geklappt: ' + err.message);
+  return !err;
 }
 
 let state = loadState();
@@ -590,7 +618,8 @@ function renderOrder() {
     main.innerHTML = `<div class="empty">
       <div class="empty-icon">📝</div>
       <p>Die Bestellliste für <b>${esc(supName())}</b> ist leer.</p>
-      <p>Tippe unter „Durchgehen“ bei den Produkten auf +1. Sie erscheinen dann hier automatisch, alphabetisch sortiert.</p></div>`;
+      <p>Tippe unter „Durchgehen“ bei den Produkten auf +1. Sie erscheinen dann hier automatisch, alphabetisch sortiert.</p>
+      ${historyButton()}</div>`;
     return;
   }
   main.innerHTML = `
@@ -601,8 +630,16 @@ function renderOrder() {
     <div class="progress"><span id="doneBar"></span></div>
     <ul class="list">${items.map(p => orderRow(p, k)).join('')}</ul>
     <p class="alldone" id="allDone" hidden>Alles eingegeben ✓</p>
-    <button class="btn big ghost" data-act="clear-order">Bestellliste löschen</button>`;
+    <button class="btn big ghost" data-act="clear-order">Bestellliste löschen</button>
+    ${historyButton()}`;
   updateOrderProgress();
+}
+
+// Erst sichtbar, wenn überhaupt schon eine Bestellung gespeichert wurde
+function historyButton() {
+  if (!state.history.length) return '';
+  const n = state.history.filter(e => e.sup === state.ui.supplier).length;
+  return `<button class="btn big ghost" data-act="history">Frühere Bestellungen${n ? ` (${n})` : ''}</button>`;
 }
 
 function orderRow(p, k) {
@@ -730,15 +767,51 @@ function confetti() {
   });
 }
 
+// Speichert die jetzige Bestellung des Lieferanten in der Historie. Klappt das Speichern nicht,
+// wird der Eintrag zurückgenommen und die Bestellliste bleibt stehen.
+function addToHistory(k) {
+  const entry = {
+    id: newId(),
+    sup: k,
+    at: Date.now(),
+    started: state.orders[k].started,
+    items: orderItems(k).map(p => ({ id: p.id, name: p.name, qty: p.count[k] })),
+  };
+  state.history.push(entry);
+  const err = persist();
+  if (!err) return true;
+  state.history.pop();
+  alert(`Die Bestellung konnte nicht gespeichert werden (${err.message}). Die Bestellliste bleibt deshalb unverändert stehen.`);
+  return false;
+}
+
+// Fenster mit drei Knöpfen: „save“, „discard“ oder '' (Abbrechen, auch Zurück-Taste)
+function chooseClear() {
+  const d = $('#clearDlg');
+  const n = orderItems(state.ui.supplier).length;
+  $('#clearTitle').textContent = `Bestellliste ${supName()} löschen`;
+  $('#clearText').textContent = `${n === 1 ? '1 Produkt steht' : n + ' Produkte stehen'} in der Liste. Ist die Bestellung abgeschickt, speichere sie unter „Frühere Bestellungen“. Danach gehen alle Zähler für ${supName()} auf 0.`;
+  d.returnValue = '';
+  return new Promise(res => {
+    d.addEventListener('close', () => res(d.returnValue), { once: true });
+    d.showModal();
+  });
+}
+
 async function clearOrder() {
   const k = state.ui.supplier;
-  if (!await ask({
-    title: 'Bestellliste löschen?',
-    text: `Alle Zähler für ${supName()} gehen auf 0 und die Haken verschwinden. Mach das, wenn die Bestellung abgeschickt ist.`,
-    yes: 'Löschen',
-    no: 'Abbrechen',
-    danger: true,
-  })) return;
+  const choice = await chooseClear();
+  if (choice === 'save') {
+    if (!addToHistory(k)) return;
+  } else if (choice === 'discard') {
+    if (!await ask({
+      title: 'Bestellliste löschen?',
+      text: `Alle Zähler für ${supName()} gehen auf 0 und die Haken verschwinden. Die Bestellung wird nicht unter „Frühere Bestellungen“ gespeichert.`,
+      yes: 'Verwerfen',
+      no: 'Abbrechen',
+      danger: true,
+    })) return;
+  } else return;
   for (const e of state.route) if (isProduct(e)) e.count[k] = 0;
   state.orders[k] = emptyOrder();
   state.ui.scroll[k + ':count'] = 0;
@@ -770,6 +843,39 @@ async function shareOrder() {
   }
 }
 
+// ---------- Frühere Bestellungen ----------
+// Nur zum Nachsehen, getrennt nach Lieferant; die neueste steht oben.
+
+const histDlg = $('#histDlg');
+let histSup = SUPPLIERS[0].key;
+
+function renderHistory() {
+  const sup = SUPPLIERS.find(s => s.key === histSup);
+  $('#histTabs').innerHTML = SUPPLIERS.map(s => `<button type="button" role="tab" data-hsup="${s.key}" aria-selected="${s.key === histSup}">${esc(s.name)}</button>`).join('');
+  const list = state.history.filter(e => e.sup === histSup).reverse();
+  $('#histList').innerHTML = list.length
+    ? list.map(e => `<section class="hist" data-hist="${esc(e.id)}">
+        <h3>${fmtDateTime(e.at)}</h3>
+        <p class="hint">${e.items.length === 1 ? '1 Produkt' : e.items.length + ' Produkte'}</p>
+        <ul>${e.items.map(it => `<li><span class="qty">${it.qty}×</span><span class="name">${esc(it.name)}</span></li>`).join('')}</ul>
+      </section>`).join('')
+    : `<p class="hint">Für ${esc(sup.name)} ist noch keine Bestellung gespeichert. Wähle beim Löschen der Bestellliste „Als abgeschickt speichern“.</p>`;
+}
+
+function openHistory() {
+  histSup = state.ui.supplier;
+  renderHistory();
+  histDlg.showModal();
+  histDlg.scrollTop = 0;
+}
+
+$('#histTabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-hsup]');
+  if (!b) return;
+  histSup = b.dataset.hsup;
+  renderHistory();
+});
+
 main.addEventListener('click', e => {
   const btn = e.target.closest('[data-act]');
   if (!btn || btn.disabled) return;
@@ -789,6 +895,7 @@ main.addEventListener('click', e => {
     case 'check': return toggleDone(id, btn);
     case 'clear-order': return clearOrder();
     case 'share': return shareOrder();
+    case 'history': return openHistory();
     case 'backup': return openMenu();
     case 'clear-search':
       search = '';
@@ -1107,7 +1214,7 @@ const SNAPSHOT_REASONS = { weekly: 'automatisch', restore: 'vor dem Wiederherste
 
 async function takeSnapshot(reason) {
   const ids = new Set(state.route.filter(p => isProduct(p) && p.photo).map(p => p.id));
-  const snap = { created: Date.now(), reason, route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, photos: {} };
+  const snap = { created: Date.now(), reason, route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, photos: {} };
   for (const [id, blob] of await loadAllPhotos()) if (ids.has(id)) snap.photos[id] = blob;
   await writeTx('punkte', s => s.put(snap, snap.created));
   const old = (await readKeys('punkte')).sort((a, b) => b - a).slice(SNAPSHOT_KEEP);
@@ -1134,7 +1241,7 @@ async function renderSnapshots() {
   }
 }
 
-async function replaceAll(route, orders, tasks, gas, photos) {
+async function replaceAll(route, orders, tasks, gas, history, photos) {
   await clearPhotos();
   for (const url of photoUrls.values()) URL.revokeObjectURL(url);
   photoUrls.clear();
@@ -1144,7 +1251,8 @@ async function replaceAll(route, orders, tasks, gas, photos) {
     setPhotoUrl(id, blob);
   }
   // Ältere Sicherungen kennen kein Propangas: dann bleibt der jetzige Gas-Verlauf erhalten
-  state = normalize({ route, orders, tasks, gas: gas === undefined ? state.gas : gas, ui: { ...state.ui, scroll: {} } });
+  // Ältere Sicherungen kennen keine Bestellhistorie: dann ist sie danach leer (normalizeHistory)
+  state = normalize({ route, orders, tasks, gas: gas === undefined ? state.gas : gas, history, ui: { ...state.ui, scroll: {} } });
   editing = false;
   search = '';
   save();
@@ -1166,7 +1274,7 @@ $('#snapList').addEventListener('click', async e => {
   })) return;
   try {
     await takeSnapshot('restore');
-    await replaceAll(snap.route, snap.orders, snap.tasks, snap.gas, Object.entries(snap.photos || {}));
+    await replaceAll(snap.route, snap.orders, snap.tasks, snap.gas, snap.history, Object.entries(snap.photos || {}));
   } catch (err) {
     alert('Zurückholen fehlgeschlagen: ' + err.message);
   }
@@ -1187,7 +1295,7 @@ const blobToDataUrl = blob => new Promise((res, rej) => {
 $('#exportBtn').addEventListener('click', async () => {
   try {
     const photos = await loadAllPhotos();
-    const out = { app: 'bestellapp', version: 3, exported: new Date().toISOString(), route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, photos: {} };
+    const out = { app: 'bestellapp', version: 3, exported: new Date().toISOString(), route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, photos: {} };
     for (const [id, blob] of photos) out.photos[id] = await blobToDataUrl(blob);
     const file = new Blob([JSON.stringify(out)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -1217,15 +1325,15 @@ $('#importInput').addEventListener('change', async e => {
     return;
   }
   // Sicherungen der alten Fassung (zwei Listen) werden dabei automatisch umgebaut
-  const fresh = normalize({ route: data.route, suppliers: data.suppliers, orders: data.orders, tasks: data.tasks, gas: data.gas === undefined ? state.gas : data.gas, ui: { ...state.ui, scroll: {} } });
+  const fresh = normalize({ route: data.route, suppliers: data.suppliers, orders: data.orders, tasks: data.tasks, gas: data.gas === undefined ? state.gas : data.gas, history: data.history, ui: { ...state.ui, scroll: {} } });
   const n = fresh.route.filter(isProduct).length;
-  const text = `Die Sicherung enthält ${n} Produkte und ${fresh.tasks.items.length} Aufgaben. Alles, was gerade in der App ist, wird dadurch ersetzt.`;
+  const text = `Die Sicherung enthält ${n} Produkte, ${fresh.tasks.items.length} Aufgaben und ${fresh.history.length} frühere Bestellungen. Alles, was gerade in der App ist, wird dadurch ersetzt.`;
   if (!await ask({ title: 'Sicherung laden?', text, yes: 'Laden', no: 'Abbrechen', danger: true })) return;
   try {
     const photos = [];
     for (const [id, dataUrl] of Object.entries(data.photos || {})) photos.push([id, await (await fetch(dataUrl)).blob()]);
-    if (state.route.some(isProduct) || state.tasks.items.length) await takeSnapshot('import');
-    await replaceAll(fresh.route, fresh.orders, fresh.tasks, fresh.gas, photos);
+    if (state.route.some(isProduct) || state.tasks.items.length || state.history.length) await takeSnapshot('import');
+    await replaceAll(fresh.route, fresh.orders, fresh.tasks, fresh.gas, fresh.history, photos);
   } catch (err) {
     alert('Laden fehlgeschlagen: ' + err.message);
   }

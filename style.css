@@ -534,6 +534,26 @@ dialog p { margin: 0 0 10px; }
 .snap small { color: var(--muted); font-size: 13px; font-weight: 600; }
 .snap .go { flex: none; color: var(--accent); font-size: 14px; font-weight: 800; }
 
+/* Frühere Bestellungen */
+.hist-tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 6px; border-radius: 14px; background: var(--bg); }
+.hist-tabs button {
+  flex: 1;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 800;
+}
+.hist-tabs button[aria-selected="true"] { background: var(--card); color: var(--text); box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
+.hist { padding: 4px 0 10px; border-bottom: 1px solid var(--line); }
+.hist h3 { margin-top: 12px; margin-bottom: 0; }
+.hist ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.hist li { display: flex; align-items: baseline; gap: 6px; padding: 3px 0; }
+.hist .qty { min-width: 40px; font-size: 17px; }
+.hist .name { min-width: 0; overflow-wrap: anywhere; }
+
 /* ---------- Umschalter unten ---------- */
 
 .mode-nav {
