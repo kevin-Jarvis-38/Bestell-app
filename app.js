@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.7';
+const VERSION = '3.8';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -844,10 +844,11 @@ async function shareOrder() {
 }
 
 // ---------- Frühere Bestellungen ----------
-// Nur zum Nachsehen, getrennt nach Lieferant; die neueste steht oben.
+// Getrennt nach Lieferant, die neueste steht oben. Jeder Eintrag lässt sich einzeln löschen.
 
 const histDlg = $('#histDlg');
 let histSup = SUPPLIERS[0].key;
+const histCount = e => (e.items.length === 1 ? '1 Produkt' : e.items.length + ' Produkte');
 
 function renderHistory() {
   const sup = SUPPLIERS.find(s => s.key === histSup);
@@ -855,8 +856,11 @@ function renderHistory() {
   const list = state.history.filter(e => e.sup === histSup).reverse();
   $('#histList').innerHTML = list.length
     ? list.map(e => `<section class="hist" data-hist="${esc(e.id)}">
-        <h3>${fmtDateTime(e.at)}</h3>
-        <p class="hint">${e.items.length === 1 ? '1 Produkt' : e.items.length + ' Produkte'}</p>
+        <div class="hist-head">
+          <div><h3>${fmtDateTime(e.at)}</h3>
+          <p class="hint">${histCount(e)}</p></div>
+          <button type="button" class="hist-del" data-hdel="${esc(e.id)}" aria-label="Bestellung vom ${fmtDateTime(e.at)} löschen">${TRASH}</button>
+        </div>
         <ul>${e.items.map(it => `<li><span class="qty">${it.qty}×</span><span class="name">${esc(it.name)}</span></li>`).join('')}</ul>
       </section>`).join('')
     : `<p class="hint">Für ${esc(sup.name)} ist noch keine Bestellung gespeichert. Wähle beim Löschen der Bestellliste „Als abgeschickt speichern“.</p>`;
@@ -874,6 +878,35 @@ $('#histTabs').addEventListener('click', e => {
   if (!b) return;
   histSup = b.dataset.hsup;
   renderHistory();
+});
+
+// Löscht genau einen Eintrag (nach Sicherheitsabfrage). Zähler, Produkte und andere Einträge bleiben, wie sie sind.
+async function deleteHistoryEntry(id) {
+  const e = state.history.find(h => h.id === id);
+  if (!e) return;
+  const name = SUPPLIERS.find(s => s.key === e.sup).name;
+  if (!await ask({
+    title: 'Frühere Bestellung löschen?',
+    text: `${name} · ${fmtDateTime(e.at)} · ${histCount(e)}. Nur dieser Eintrag wird gelöscht. Zähler, Produkte und andere Bestellungen bleiben, wie sie sind.`,
+    yes: 'Löschen',
+    no: 'Abbrechen',
+    danger: true,
+  })) return;
+  const i = state.history.indexOf(e);
+  if (i < 0) return;
+  state.history.splice(i, 1);
+  const err = persist();
+  if (err) {
+    state.history.splice(i, 0, e);
+    alert(`Löschen hat nicht geklappt (${err.message}). Der Eintrag bleibt erhalten.`);
+  }
+  renderHistory();
+  render(); // Knopf „Frühere Bestellungen (n)“ aktualisieren
+}
+
+$('#histList').addEventListener('click', e => {
+  const b = e.target.closest('[data-hdel]');
+  if (b) deleteHistoryEntry(b.dataset.hdel);
 });
 
 main.addEventListener('click', e => {

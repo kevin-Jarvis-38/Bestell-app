@@ -57,7 +57,8 @@ Die App startet immer bei den Aufgaben von heute.
   „Abbrechen“. Klappt das Speichern nicht, bleibt die Bestellliste stehen.
 - **Frühere Bestellungen:** Knopf in der Bestellliste, getrennt nach Lekkerland und Tabacon, neueste oben. Die Historie
   liegt nur auf dem Handy und ist in Sicherungen und Wiederherstellungspunkten enthalten; ältere Sicherungen ohne
-  Historie laden mit leerer Historie.
+  Historie laden mit leerer Historie. Jeder Eintrag hat einen Papierkorb: nach einer Sicherheitsabfrage (Lieferant,
+  Datum, Anzahl Produkte) wird genau dieser eine Eintrag gelöscht; Zähler und Produkte bleiben unberührt.
 - Alles wird sofort auf dem Handy gespeichert. Sicherung über das Wolken-Symbol oben rechts; die App erinnert daran,
   wenn die letzte Sicherung älter als 7 Tage ist.
 - **Wiederherstellungspunkte:** einmal pro Woche legt die App beim Öffnen selbst eine Kopie von allem an (die letzten 4),

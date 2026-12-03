@@ -549,6 +549,20 @@ dialog p { margin: 0 0 10px; }
 .hist-tabs button[aria-selected="true"] { background: var(--card); color: var(--text); box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
 .hist { padding: 4px 0 10px; border-bottom: 1px solid var(--line); }
 .hist h3 { margin-top: 12px; margin-bottom: 0; }
+.hist-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.hist-del {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-top: 6px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--danger);
+}
+.hist-del:active { transform: scale(0.9); }
 .hist ul { margin: 6px 0 0; padding: 0; list-style: none; }
 .hist li { display: flex; align-items: baseline; gap: 6px; padding: 3px 0; }
 .hist .qty { min-width: 40px; font-size: 17px; }

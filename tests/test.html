@@ -308,6 +308,88 @@ async function reset() {
     check(qa('#histList .hist').length === 1 && q('#histList').textContent.includes('2×Marlboro Rot') && q('#histList').textContent.includes('1×Croissant')
       && /\d{2}\.\d{2}\.\d{4}/.test(q('#histList h3').textContent), 'Tabacon-Reiter zeigt die Tabacon-Bestellung mit Datum und Mengen');
     click('#histDlg [value=close]'); await wait(100);
+
+    // Einzelne frühere Bestellung löschen (eigener Block: der Stand davor wird am Ende zurückgeschrieben)
+    {
+      const before = w().localStorage.getItem('bestellapp');
+      const base = JSON.parse(before);
+      const mk = (id, sup, at, items) => ({ id, sup, at, started: null, items });
+      const extra = [
+        mk('t-alt', 'tabacon', Date.parse('2026-11-20T10:00:00'), [{ id: 'x1', name: 'Camel Blau', qty: 4 }]),
+        mk('l-alt', 'lekkerland', Date.parse('2026-11-21T09:30:00'), [{ id: 'x2', name: 'Cola', qty: 6 }, { id: 'x3', name: 'Fanta', qty: 2 }]),
+        mk('t-test', 'tabacon', Date.parse('2026-11-25T08:15:00'), [{ id: 'x4', name: 'Testprodukt', qty: 1 }]),
+      ];
+      w().localStorage.setItem('bestellapp', JSON.stringify({ ...base, history: [...extra, ...base.history] }));
+      await load();
+      click('[data-view-tab=order]');
+      const ids = () => hist().map(e => e.id);
+      const others = st => JSON.stringify({ route: st.route, orders: st.orders, tasks: st.tasks, gas: st.gas });
+      const startIds = ids(), keep = others(stored());
+      const realL = startIds.find(i => !['t-alt', 'l-alt', 't-test'].includes(i) && hist().find(e => e.id === i).sup === 'lekkerland');
+      const realT = startIds.find(i => !['t-alt', 'l-alt', 't-test'].includes(i) && hist().find(e => e.id === i).sup === 'tabacon');
+      check(startIds.length === 5 && q('[data-act=history]').textContent.includes('(2)'), 'Historie mit 5 Einträgen, Lekkerland-Knopf zeigt (2)');
+      click('[data-act=history]'); await wait(100);
+      click('#histTabs [data-hsup=tabacon]');
+      const secs = qa('#histList .hist');
+      check(secs.length === 3 && secs.every(sec => sec.querySelectorAll('[data-hdel]').length === 1 && sec.querySelector('[data-hdel]').dataset.hdel === sec.dataset.hist),
+        'Jeder Eintrag hat genau einen eigenen Papierkorb');
+      const fmt = w().eval('fmtDateTime');
+
+      // Abbrechen ändert nichts
+      const vorher = w().localStorage.getItem('bestellapp');
+      click('#histList [data-hdel="t-test"]'); await wait(100);
+      check(q('#histDlg').open && q('#askDlg').open && q('#askTitle').textContent === 'Frühere Bestellung löschen?'
+        && q('#askText').textContent.includes('Tabacon') && q('#askText').textContent.includes(fmt(extra[2].at)) && q('#askText').textContent.includes('1 Produkt')
+        && q('#askYes').classList.contains('danger'), 'Papierkorb fragt nach und nennt Lieferant, Datum und Anzahl der Produkte');
+      await answer(false);
+      check(w().localStorage.getItem('bestellapp') === vorher && qa('#histList .hist').length === 3 && q('#histDlg').open, 'Abbrechen löscht nichts');
+
+      // Speicherfehler: Eintrag bleibt
+      {
+        const W = w();
+        const origSet = W.Storage.prototype.setItem, origAlert = W.alert;
+        let alerted = '';
+        W.alert = m => { alerted = String(m); };
+        W.Storage.prototype.setItem = function () { throw new Error('Speicher voll'); };
+        click('#histList [data-hdel="t-alt"]'); await wait(100);
+        await answer(true);
+        W.Storage.prototype.setItem = origSet;
+        W.alert = origAlert;
+        check(alerted.includes('nicht geklappt') && W.eval('state').history.some(e => e.id === 't-alt') && q('#histList [data-hdel="t-alt"]')
+          && w().localStorage.getItem('bestellapp') === vorher, 'Speicherfehler beim Löschen: Hinweis, Eintrag bleibt');
+      }
+
+      // Bestätigen löscht genau diesen einen Eintrag
+      click('#histList [data-hdel="t-test"]'); await wait(100);
+      await answer(true);
+      let st = stored();
+      check(ids().join() === startIds.filter(i => i !== 't-test').join() && others(st) === keep,
+        'Tabacon-Testeintrag gelöscht; andere Einträge, Zähler, Produkte, Aufgaben und ProGas unverändert');
+      check(q('#histDlg').open && !q('#askDlg').open && qa('#histList .hist').length === 2 && !q('#histList [data-hdel="t-test"]')
+        && q('#histList [data-hdel="t-alt"]') && q(`#histList [data-hdel="${realT}"]`), 'Ansicht zeigt die übrigen Tabacon-Bestellungen');
+
+      // Lekkerland: ebenso, Tabacon bleibt unberührt
+      click('#histTabs [data-hsup=lekkerland]');
+      check(qa('#histList .hist').length === 2, 'Lekkerland-Reiter zeigt 2 Einträge');
+      click('#histList [data-hdel="l-alt"]'); await wait(100);
+      check(q('#askText').textContent.includes('Lekkerland') && q('#askText').textContent.includes('2 Produkte') && q('#askText').textContent.includes(fmt(extra[1].at)),
+        'Abfrage für Lekkerland nennt Lieferant, Datum und 2 Produkte');
+      await answer(true);
+      st = stored();
+      check(ids().join() === ['t-alt', realT, realL].sort((a, b) => hist().find(e => e.id === a).at - hist().find(e => e.id === b).at).join()
+        && ids().length === 3 && others(st) === keep, 'Lekkerland-Eintrag gelöscht, Tabacon-Einträge und übrige Daten bleiben');
+      check(qa('#histList .hist').length === 1 && q(`#histList [data-hdel="${realL}"]`), 'Lekkerland zeigt nur noch die eigene neue Bestellung');
+      click('#histDlg [value=close]'); await wait(100);
+      check(q('[data-act=history]').textContent.includes('(1)'), 'Knopf zählt nach dem Löschen richtig');
+      await load();
+      check(ids().length === 3 && !ids().includes('t-test') && !ids().includes('l-alt') && others(stored()) === keep, 'Löschen bleibt nach Neustart bestehen');
+
+      // Stand von vorher wiederherstellen, damit die folgenden Prüfungen unverändert laufen
+      w().localStorage.setItem('bestellapp', before);
+      await load();
+      click('[data-view-tab=order]');
+      check(hist().length === 2, 'Stand vor dem Lösch-Test wiederhergestellt');
+    }
     click('[data-view-tab=count]');
 
     // ---------- Sicherungs-Erinnerung ----------

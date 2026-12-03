@@ -3,6 +3,23 @@
 Neueste Einträge oben. Jeder Eintrag: Datum · wer · was erledigt · was offen / in Arbeit.
 Vor dem Arbeiten lesen, nach dem Arbeiten ergänzen (siehe AGENTS.md).
 
+## 03.12.2026 · Claude Code (Auftrag TASK-20261203-009)
+
+**Erledigt (Branch `claude/task-20261203-009`, noch nicht live, Version 3.8, `CACHE` bestellapp-19):**
+- „Frühere Bestellungen“: jeder Eintrag hat rechts neben Datum und Produktanzahl einen Papierkorb. Die
+  Sicherheitsabfrage nennt Lieferant, Datum/Uhrzeit und Anzahl der Produkte („Löschen“ rot / „Abbrechen“).
+  Bestätigen entfernt genau diesen Eintrag (über seine `id`) aus `history`; Zähler, Produkte, Aufgaben, ProGas und
+  andere Einträge bleiben. Schlägt das Speichern fehl, kommt der Eintrag zurück (Hinweis per `alert`).
+- Datenstruktur unverändert, Sicherung/Wiederherstellung/ältere Sicherungen daher wie bisher.
+- Neue Checks in `tests/test.html` (eigener Block nach „Frühere Bestellungen“, stellt den Stand danach wieder her):
+  ein Papierkorb je Eintrag, Abfragetext, Abbrechen ändert nichts, Speicherfehler, gezieltes Löschen Tabacon und
+  Lekkerland, Lieferantentrennung, übrige Daten unverändert, Knopf-Zähler, Neustart.
+
+**Offen / am PC zu prüfen:**
+- `tests\server.ps1` / `tests\run-test.ps1` durften im unbeaufsichtigten Auftrag NICHT laufen (verweigert), auch kein
+  Syntax-Check. Die Tests aus diesem und aus TASK-20261203-008 sind also beide noch ungetestet. Vor dem Mergen laufen
+  lassen (muss „ALLES OK“ melden) und das Fenster „Frühere Bestellungen“ mit Papierkorb auf dem Handy/Screenshot ansehen.
+
 ## 03.12.2026 · Claude Code (Auftrag TASK-20261203-008)
 
 **Erledigt (Branch `claude/task-20261203-008`, noch nicht live, Version 3.7, `CACHE` bestellapp-18):**
