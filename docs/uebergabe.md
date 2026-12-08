@@ -1,5 +1,16 @@
 # Übergabe-Protokoll
 
+## 08.12.2026 · ChatGPT
+
+**Erledigt auf Branch `gpt/bilder-wiederherstellen` (noch nicht live, Version 3.8, `CACHE` bestellapp-19):**
+- Neue Funktion „Nur Produktbilder wiederherstellen“: liest Produkt-IDs und Fotos aus einer Workie-Sicherung und ergänzt ausschließlich fehlende Bilder zu Produkten, die bereits in der aktuellen App vorhanden sind.
+- Vorher wird ein Wiederherstellungspunkt angelegt. Produktnamen, Reihenfolge, Zähler, Aufgaben, Bestellungen, Historie und ProGas-Daten werden nicht aus der Sicherung übernommen.
+- Neue Browser-Tests für die selektive Wiederherstellung und den Erhalt der übrigen App-Daten.
+
+**Offen / am PC zu prüfen:**
+- `tests\\run-test.ps1` und `tests\\screenshots.ps1` ausführen; Ergebnis noch nicht lokal geprüft.
+- Pull Request prüfen und erst nach Kevins Freigabe nach `main` mergen (GitHub Pages = live).
+
 Neueste Einträge oben. Jeder Eintrag: Datum · wer · was erledigt · was offen / in Arbeit.
 Vor dem Arbeiten lesen, nach dem Arbeiten ergänzen (siehe AGENTS.md).
 

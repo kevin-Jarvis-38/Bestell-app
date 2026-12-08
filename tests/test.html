@@ -723,6 +723,48 @@ async function reset() {
       s = stored();
       check(Array.isArray(s.history) && !s.history.length && s.route.length === backup.route.length && s.tasks.items.length === backup.tasks.items.length
         && s.gas.entries.length === backup.gas.entries.length, 'Alte Sicherung ohne Historie: leere Historie, übrige Daten vollständig');
+
+      // ---------- Nur fehlende Produktbilder wiederherstellen ----------
+      const target = route().find(p => p.kind === 'product');
+      const beforeSelective = stored();
+      const photoDb = await new Promise((resolve, reject) => {
+        const req = W.indexedDB.open('bestellapp-fotos', 2);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      await new Promise((resolve, reject) => {
+        const tx = photoDb.transaction('fotos', 'readwrite');
+        tx.objectStore('fotos').delete(target.id);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+      W.setPhotoUrl(target.id, null);
+      const onlyPhotosBackup = {
+        app: 'bestellapp',
+        route: [{ id: target.id, kind: 'product', photo: true }],
+        photos: { [target.id]: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=' }
+      };
+      click('#menuBtn'); await wait(100);
+      click('#restorePhotosBtn');
+      const photoDt = new W.DataTransfer();
+      photoDt.items.add(new W.File([JSON.stringify(onlyPhotosBackup)], 'bilder.json', { type: 'application/json' }));
+      q('#photosImportInput').files = photoDt.files;
+      q('#photosImportInput').dispatchEvent(new W.Event('change'));
+      await wait(300);
+      await answer(true);
+      await wait(400);
+      const afterSelective = stored();
+      const restoredBlob = await new Promise((resolve, reject) => {
+        const req = photoDb.transaction('fotos').objectStore('fotos').get(target.id);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const unchanged = ['route', 'orders', 'tasks', 'gas', 'history']
+        .every(k => JSON.stringify(beforeSelective[k]) === JSON.stringify(afterSelective[k]));
+      check(unchanged, 'Nur-Bilder-Wiederherstellung lässt alle übrigen App-Daten unverändert');
+      check(restoredBlob instanceof W.Blob && restoredBlob.size > 0 && W.thumb(afterSelective.route.find(p => p.id === target.id)).includes('<img'),
+        'Fehlendes Produktbild wird anhand der Produkt-ID in IndexedDB wiederhergestellt');
+      check((await W.indexedDB.databases()).some(x => x.name === 'bestellapp-fotos'), 'Foto-Datenbank bleibt vorhanden');
     }
 
     // ---------- Offline-Speicher ----------
