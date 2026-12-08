@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.7';
+const VERSION = '3.8';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -1210,7 +1210,7 @@ function openMenu() {
 
 // ---------- Automatische Wiederherstellungspunkte ----------
 
-const SNAPSHOT_REASONS = { weekly: 'automatisch', restore: 'vor dem Wiederherstellen', import: 'vor dem Laden einer Sicherung' };
+const SNAPSHOT_REASONS = { weekly: 'automatisch', restore: 'vor dem Wiederherstellen', import: 'vor dem Laden einer Sicherung', photos: 'vor dem Wiederherstellen von Fotos' };
 
 async function takeSnapshot(reason) {
   const ids = new Set(state.route.filter(p => isProduct(p) && p.photo).map(p => p.id));
@@ -1336,6 +1336,67 @@ $('#importInput').addEventListener('change', async e => {
     await replaceAll(fresh.route, fresh.orders, fresh.tasks, fresh.gas, fresh.history, photos);
   } catch (err) {
     alert('Laden fehlgeschlagen: ' + err.message);
+  }
+});
+
+// Stellt ausschließlich fehlende Produktfotos aus einer Sicherung wieder her.
+// Produktliste, Zähler, Aufgaben, Bestellungen und ProGas bleiben unverändert.
+$('#restorePhotosBtn').addEventListener('click', () => $('#photosImportInput').click());
+$('#photosImportInput').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+    if (!data || data.app !== 'bestellapp' || !Array.isArray(data.route) ||
+        !data.photos || typeof data.photos !== 'object' || Array.isArray(data.photos)) {
+      throw new Error('Das ist keine gültige Sicherung mit Produktbildern.');
+    }
+  } catch (err) {
+    alert('Bilder können nicht gelesen werden: ' + err.message);
+    return;
+  }
+
+  const backupIds = new Set(data.route
+    .filter(p => p && p.kind === 'product' && p.id && p.photo)
+    .map(p => String(p.id)));
+  const current = new Map(state.route.filter(isProduct).map(p => [String(p.id), p]));
+  const photos = [];
+  try {
+    for (const [rawId, dataUrl] of Object.entries(data.photos)) {
+      const id = String(rawId);
+      if (!backupIds.has(id) || !current.has(id) || photoUrls.has(id)) continue;
+      if (typeof dataUrl !== 'string' || !/^data:image\/[a-z0-9.+-]+;base64,/i.test(dataUrl)) {
+        throw new Error('Ein Produktbild hat ein ungültiges Format.');
+      }
+      const blob = await (await fetch(dataUrl)).blob();
+      if (!blob.type.startsWith('image/') || !blob.size) throw new Error('Ein Produktbild ist leer oder ungültig.');
+      photos.push([id, blob]);
+    }
+    if (!photos.length) {
+      alert('Es wurden keine fehlenden Produktbilder gefunden, die zu den aktuellen Produkten passen.');
+      return;
+    }
+    if (!await ask({
+      title: 'Produktbilder wiederherstellen?',
+      text: `${photos.length} fehlende Produktbilder werden anhand ihrer Produkt-IDs ergänzt. Alle anderen App-Daten bleiben unverändert. Vorher wird ein Wiederherstellungspunkt angelegt.`,
+      yes: 'Bilder wiederherstellen',
+      no: 'Abbrechen',
+    })) return;
+
+    await takeSnapshot('photos');
+    await writeTx('fotos', store => photos.forEach(([id, blob]) => store.put(blob, id)));
+    for (const [id, blob] of photos) {
+      current.get(id).photo = true;
+      setPhotoUrl(id, blob);
+    }
+    if (!save()) throw new Error('Die Produktbilder wurden gespeichert, aber die Produktliste konnte nicht aktualisiert werden.');
+    render();
+    menuDlg.close();
+    alert(`${photos.length} Produktbilder wurden wiederhergestellt.`);
+  } catch (err) {
+    alert('Wiederherstellung der Bilder fehlgeschlagen: ' + err.message);
   }
 });
 
