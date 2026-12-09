@@ -1,7 +1,7 @@
 // Hält die App-Dateien offline vor. Nach jeder Änderung an der App die Nummer erhöhen,
 // sonst behält das Handy die alte Version.
-const CACHE = 'bestellapp-19';
-const FILES = ['./', './index.html', './app.js', './aufgaben.js', './gas.js', './style.css', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-192.png', './icons/icon-maskable-512.png',
+const CACHE = 'bestellapp-20';
+const FILES = ['./', './index.html', './app.js', './aufgaben.js', './gas.js', './lieferschein.js', './style.css', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-192.png', './icons/icon-maskable-512.png',
   './fonts/nunito-latin.woff2'];
 // Die Texterkennung (ocr/, ca. 11 MB) wird erst beim ersten Öffnen von ProGas geholt und dann eigens aufgehoben.
 // Nur bei einer neuen Tesseract-Version die Nummer erhöhen, sonst bleibt sie über App-Updates hinweg liegen.

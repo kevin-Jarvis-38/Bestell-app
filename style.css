@@ -864,3 +864,42 @@ details.gas-abzug summary { color: var(--muted); font-size: 15px; font-weight: 7
 @media (prefers-color-scheme: dark) { .gas-gap { background: #3b2f05; color: #ffd43b; } }
 .gas-row-btns { display: flex; gap: 6px; }
 .pline .pfrom { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 600; }
+
+/* Bestellliste: „nicht verfügbar“ */
+.orow-wrap { display: flex; align-items: stretch; gap: 6px; }
+.orow-wrap .orow { flex: 1; min-width: 0; }
+.na-btn {
+  flex: none;
+  width: 48px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: 20px;
+  opacity: 0.55;
+}
+.na-btn.on { opacity: 1; background: var(--bg); }
+.orow.na { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.orow.na .name, .orow.na .qty { color: var(--muted); text-decoration: line-through; }
+.orow .na-text, .ls-row small, .ls-map small, .pr-row small { display: block; font-size: 13px; color: var(--muted); text-decoration: none; }
+
+/* Lieferung prüfen / Preisänderungen */
+.ls-fotos { display: grid; gap: 8px; margin: 6px 0; }
+.ls-fotos .btn.disabled { opacity: 0.5; pointer-events: none; }
+.ls-meldung { min-height: 1em; font-weight: 700; }
+.ls-zettel, .ls-list, .pr-list { margin: 6px 0 0; padding: 0; list-style: none; }
+.ls-zettel li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.ls-zettel .icon-btn { color: var(--muted); background: transparent; }
+.ls-row, .ls-map, .pr-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 10px; margin-bottom: 6px; border-radius: 12px; background: var(--bg); }
+.ls-row .name, .ls-map .name, .pr-row .name { flex: 1 1 60%; min-width: 0; overflow-wrap: anywhere; }
+.ls-row.warn { box-shadow: inset 4px 0 0 var(--danger); }
+.ls-row.info { box-shadow: inset 4px 0 0 #f59f00; }
+.ls-row.ok { box-shadow: inset 4px 0 0 var(--ok); }
+.ls-text { font-weight: 700; font-size: 15px; }
+.ls-map select, .ls-menge { flex: 1 1 100%; min-height: 44px; font-size: 16px; border-radius: 10px; border: 1px solid var(--line); padding: 6px 8px; background: var(--card); color: var(--text); }
+.ls-row .ls-menge { flex: 0 0 110px; }
+.ls-ok summary, .pr-list + details summary, #prBody details summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+.pr-preis { font-size: 16px; }
+.pr-preis.hoch { color: var(--danger); }
+.pr-preis.runter { color: var(--ok); }
+.pr-row.done { opacity: 0.7; }

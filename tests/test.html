@@ -424,8 +424,9 @@ async function reset() {
 
     // ---------- Vorlage aus dem Berichtsheft ----------
     const items = () => stored().tasks.items;
-    check(stored().tasks.seed === 2 && items().filter(t => t.repeat === 'pool').length === 12 && items().filter(t => t.id.startsWith('v-')).length === 27,
-      'Vorlage eingespielt: 15 feste und 12 „Bei Gelegenheit“');
+    check(stored().tasks.seed === 3 && items().filter(t => t.repeat === 'pool').length === 12 && items().filter(t => t.id.startsWith('v-')).length === 30
+      && ['v-hermes', 'v-dpd', 'v-gls'].every(id => items().some(t => t.id === id && t.repeat === 'workdays')),
+      'Vorlage eingespielt: 18 feste (mit Hermes, DPD, GLS) und 12 „Bei Gelegenheit“');
     check(has('2026-10-27', 'Lotto-Fahrer: Gewinnlose mitgeben, neue Lose, Plakate und Post annehmen') && has('2026-10-26', 'ProGas: Daten der Autogas-Säule übermitteln'),
       'Lotto dienstags (ein Punkt), ProGas montags');
     check(has('2026-11-02', 'Tankautomaten auf Inhalt prüfen') && !has('2026-10-27', 'Tankautomaten auf Inhalt prüfen'), 'Tankautomaten an jedem Frühschicht-Tag');
@@ -455,7 +456,7 @@ async function reset() {
       'Auffüllen an jedem Bestelltag');
     w().localStorage.setItem('bestellapp', JSON.stringify({ ...stored(), tasks: { ...stored().tasks, seed: 0 } }));
     await load({ mode: 'tasks', heute: '2026-10-27' });
-    check(items().filter(t => t.id.startsWith('v-')).length === 27, 'Vorlage wird nicht doppelt eingespielt');
+    check(items().filter(t => t.id.startsWith('v-')).length === 30, 'Vorlage wird nicht doppelt eingespielt');
 
     // Umstellung einer Vorlage von Version 1 (so wie sie auf dem Handy liegt)
     const v1 = stored();
@@ -761,10 +762,112 @@ async function reset() {
       });
       const unchanged = ['route', 'orders', 'tasks', 'gas', 'history']
         .every(k => JSON.stringify(beforeSelective[k]) === JSON.stringify(afterSelective[k]));
-      check(unchanged, 'Nur-Bilder-Wiederherstellung lässt alle übrigen App-Daten unverändert');
+      check(unchanged, 'Nur-Bilder-Wiederherstellung lässt alle übrigen App-Daten unverändert' + (unchanged ? '' : ' – anders: ' + ['route', 'orders', 'tasks', 'gas', 'history'].filter(k => JSON.stringify(beforeSelective[k]) !== JSON.stringify(afterSelective[k])).join(', ')));
       check(restoredBlob instanceof W.Blob && restoredBlob.size > 0 && W.thumb(afterSelective.route.find(p => p.id === target.id)).includes('<img'),
         'Fehlendes Produktbild wird anhand der Produkt-ID in IndexedDB wiederhergestellt');
       check((await W.indexedDB.databases()).some(x => x.name === 'bestellapp-fotos'), 'Foto-Datenbank bleibt vorhanden');
+    }
+
+    // ---------- Nicht verfügbar, Lieferschein lesen, Lieferung prüfen, Preisänderungen ----------
+    step('Nicht verfügbar und Lieferung prüfen');
+    {
+      const P = (id, name, n) => ({ id, kind: 'product', name, photo: false, soll: null, sup: { lekkerland: false, tabacon: true }, count: { lekkerland: 0, tabacon: n } });
+      const st = stored();
+      st.route = [P('p-eve', 'Eve 120', 2), P('p-lm', 'L&M Rot XL', 3), P('p-jps', 'JPS Rot', 1), P('p-gau', 'Gauloises', 0)];
+      st.orders = { lekkerland: { started: null, done: {} }, tabacon: { started: Date.now(), done: {} } };
+      st.history = [];
+      delete st.waren;
+      st.ui = { ...st.ui, supplier: 'tabacon', view: 'order', mode: 'order' };
+      w().localStorage.setItem('bestellapp', JSON.stringify(st));
+      await load();
+      if (!q('.orow')) { click('[data-view-tab=order]'); await wait(100); }
+      const W = w();
+      check(qa('.na-btn').length === 3 && JSON.stringify(stored().waren) === '{"preise":{},"aenderungen":[]}', 'Jede Zeile der Bestellliste hat einen Knopf „nicht verfügbar“, alter Stand ohne Preise wird leer ergänzt');
+      click(qa('.orow').find(b => b.textContent.includes('JPS')).nextElementSibling); await wait(100);
+      const jps = qa('.orow').find(b => b.textContent.includes('JPS'));
+      check(jps.classList.contains('na') && jps.textContent.includes('nicht verfügbar') && stored().orders.tabacon.na['p-jps'] === true
+        && q('#doneText').textContent.startsWith('1 von 3') && q('#badgeOrder').textContent === '2', 'Nicht verfügbar: markiert, zählt als erledigt, Abzeichen 2');
+      click('[data-act=clear-order]'); await wait(100);
+      click('#clearDlg button[value="save"]'); await wait(300);
+      let e = stored().history[0];
+      check(e && e.items.map(it => it.qty + 'x ' + it.name).join('|') === '2x Eve 120|3x L&M Rot XL' && e.na && e.na.map(it => it.name).join() === 'JPS Rot',
+        'Bestellverlauf bleibt sauber: nicht verfügbare Produkte stehen getrennt');
+
+      // Erfundener Zettel als Wörter mit Rahmen; rechts wandert der Versatz von −0,9 auf +0,5 Zeilen (gewölbtes Papier)
+      const ZEILEN = [['104', 'Eve 120 Box 10 x 20 Stk', 1, '97,00', '97,00', 'GEBINDE10'], ['207', 'Testmarke Rot 8 x 24 Stk', 3, '80,00', '240,00', 'GEBINDE8'],
+        ['344', 'Probe Blau 3 x 60 Stk', 1, '75,00', '75,00', 'GEBINDE3'], ['3943', 'Beispiel Pouch 10 x 30 g', 20, '6,75', '135,00', 'STÜCK']];
+      const zettelWoerter = (zeilen, summe) => {
+        const ws = [], n = zeilen.length;
+        const wort = (t, x0, y, l, breite = 90) => ws.push({ t, x0, x1: x0 + breite, y0: y - 13, y1: y + 13, l, c: 90 });
+        zeilen.forEach(([nr, name, menge, einzel, gesamt, einheit], k) => {
+          const y = 1000 + 46 * k, yr = y - 41 + 64 * k / (n - 1);
+          wort('T', 90, y, y, 20); wort(String(10000 + k), 160, y, y);
+          wort(nr, 570, y, y, 50);
+          name.split(' ').forEach((t, i) => wort(t, 640 + i * 70, y, y, 60));
+          wort(String(menge), 1290, y, y, 30);
+          wort(einheit, 1600, yr, Math.round(yr), 160); wort(einzel, 1810, yr, Math.round(yr), 80); wort(gesamt, 2000, yr, Math.round(yr), 90);
+        });
+        const ys = 1000 + 46 * n + 10;
+        wort('Summe', 90, ys, ys, 120); wort(String(summe[0]), 1290, ys, ys, 30); wort(summe[1], 2000, ys + 20, Math.round(ys + 20), 90);
+        return ws;
+      };
+      const text = 'Behälter 1 von 2\n6138000 Auftragsnr.\nLieferdatum 07.12.26';
+      const z1 = W.lsAuswerten(zettelWoerter(ZEILEN, [25, '547,00']), text);
+      check(z1.summeOk && z1.rows.map(r => `${r.nr}:${r.menge}x${r.einzel}`).join('|') === '104:1x9700|207:3x8000|344:1x7500|3943:20x675'
+        && z1.behaelter.nr === 1 && z1.behaelter.von === 2 && z1.datum === '2026-12-07',
+        'Zettel lesen: schräge Spalten richtig zugeordnet, Menge aus Gesamt ÷ Einzel, Summe geprüft');
+      const kaputt = zettelWoerter(ZEILEN, [25, '547,00']).filter(x => x.t !== '75,00' || x.x0 !== 2000);
+      const z2 = W.lsAuswerten(kaputt, text);
+      check(z2.rows.find(r => r.nr === '344').gesamt === 7500 && z2.rows.find(r => r.nr === '344').ausSumme && z2.summeOk,
+        'Ein unlesbarer Gesamtbetrag wird aus der Summe ergänzt');
+      const z3 = W.lsAuswerten(zettelWoerter(ZEILEN, [25, '999,00']), text);
+      check(!z3.summeOk, 'Passt die Summe nicht, gilt der Zettel als unsicher');
+
+      // Lieferung prüfen über die Oberfläche (Texterkennung ersetzt durch den erfundenen Zettel)
+      W.eval('state').route.find(p => p.id === 'p-eve').art.tabacon = '104';
+      W.save();
+      let naechster = z1;
+      W.zettelLesen = async () => JSON.parse(JSON.stringify(naechster));
+      const foto = async () => {
+        const dt = new W.DataTransfer();
+        dt.items.add(new W.File(['x'], 'zettel.jpg', { type: 'image/jpeg' }));
+        q('#lsGalerie').files = dt.files;
+        q('#lsGalerie').dispatchEvent(new W.Event('change', { bubbles: true }));
+        await wait(400);
+      };
+      click('[data-view-tab=order]'); await wait(150);
+      check(!!q('[data-act=lieferung]'), 'Tabacon-Bestellliste zeigt „Lieferung prüfen“');
+      click('[data-act=lieferung]'); await wait(150);
+      check(q('#lsDlg').open && q('#lsBody').textContent.includes('2 Produkte'), 'Lieferung prüfen öffnet die letzte Tabacon-Bestellung');
+      await foto();
+      let body = q('#lsBody').textContent;
+      check(body.includes('Behälter 1 von 2') && body.includes('Summe passt') && body.includes('Noch nicht gelesen: Behälter 2')
+        && body.includes('bestellt 2×, geliefert 1×') && body.includes('Zuordnen (3)'), 'Zettel gelesen: Abweichung bei Eve, 3 Artikel zum Zuordnen, Behälter 2 fehlt');
+      q('[data-ls-map="207"]').value = 'p-lm';
+      click('[data-ls-act=zuordnen]'); await wait(150);
+      body = q('#lsBody').textContent;
+      check(W.eval('state').route.find(p => p.id === 'p-lm').art.tabacon === '207' && body.includes('Zuordnen (2)') && body.includes('Passt (1)'),
+        'Zuordnung gespeichert: L&M passt jetzt (3 = 3)');
+      check(!stored().waren.aenderungen.length && stored().waren.preise['tabacon:104'].cent === 9700, 'Erste Lieferung: Preise gemerkt, keine Änderung gemeldet');
+      naechster = JSON.parse(JSON.stringify(z1));
+      Object.assign(naechster.rows[0], { einzel: 9900, gesamt: 9900 });
+      naechster.summeCent += 200;
+      await foto();
+      const a = stored().waren.aenderungen;
+      check(stored().history[0].lieferung.zettel.length === 1 && a.length === 1 && a[0].nr === '104' && a[0].alt === 9700 && a[0].neu === 9900 && a[0].gebinde === 10,
+        'Gleicher Behälter nochmal: ersetzt; geänderter Preis bei Eve als Preisänderung gemeldet');
+      click('#lsDlg button[value=close]'); await wait(150);
+      check(!!q('[data-act=preise]') && q('[data-act=preise]').textContent.includes('(1)'), 'Knopf „Preisänderungen (1)“ in der Bestellung');
+      click('[data-act=preise]'); await wait(150);
+      check(q('#prDlg').open && q('#prBody').textContent.includes('9,70 € → 9,90 €') && q('#prBody').textContent.includes('je Schachtel'),
+        'Preisänderung je Schachtel (Gebinde ÷ 10)');
+      click('[data-pr]'); await wait(150);
+      check(stored().waren.aenderungen[0].erledigt > 0 && q('#prBody').textContent.includes('Keine offenen'), '„In der Kasse geändert“ hakt die Änderung ab');
+      click('#prDlg button[value=close]'); await wait(150);
+      check(!q('[data-act=preise]'), 'Ohne offene Änderungen kein Preis-Knopf');
+      const n = W.normalize(JSON.parse(JSON.stringify(stored())));
+      check(n.history[0].na.length === 1 && n.history[0].lieferung.zettel[0].rows.length === 4 && n.waren.aenderungen.length === 1 && n.route[0].art.tabacon === '104',
+        'Neustart/Sicherung: Nicht-verfügbar, Zettel, Zuordnung und Preise bleiben erhalten');
     }
 
     // ---------- Offline-Speicher ----------

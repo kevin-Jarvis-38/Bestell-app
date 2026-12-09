@@ -195,6 +195,24 @@
     </form>
   </dialog>
 
+  <!-- Lieferung prüfen (Lieferschein-Fotos ↔ letzte Bestellung) -->
+  <dialog id="lsDlg" autofocus>
+    <form method="dialog">
+      <h2>Lieferung prüfen</h2>
+      <div id="lsBody"></div>
+      <button class="btn big ghost" value="close">Schließen</button>
+    </form>
+  </dialog>
+
+  <!-- Preisänderungen laut Lieferschein -->
+  <dialog id="prDlg" autofocus>
+    <form method="dialog">
+      <h2>Preisänderungen</h2>
+      <div id="prBody"></div>
+      <button class="btn big ghost" value="close">Schließen</button>
+    </form>
+  </dialog>
+
   <!-- Sicherung -->
   <dialog id="menuDlg" autofocus>
     <form method="dialog">
@@ -223,5 +241,6 @@
   <script src="app.js"></script>
   <script src="aufgaben.js"></script>
   <script src="gas.js"></script>
+  <script src="lieferschein.js"></script>
 </body>
 </html>

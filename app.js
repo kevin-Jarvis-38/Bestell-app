@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.8';
+const VERSION = '3.9';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -40,13 +40,19 @@ const TRASH = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" strok
 //         entries: [{ id, day, reading, prev, price, liters, abzug, euro }] (älteste zuerst) }, siehe gas.js.
 // history: abgeschickte Bestellungen [{ id, sup, at, started, items: [{ id, name, qty }] }] (älteste zuerst).
 //         Name und Menge sind der Stand beim Speichern, damit spätere Umbenennungen die Historie nicht ändern.
+//         na: als „nicht verfügbar“ markierte Produkte (nicht in items), lieferung: gelesene Lieferscheine
+//         { zettel: [{ id, at, behaelter, von, auftrag, rows: [{ nr, name, menge, einzel, gesamt, einheit }] }] }.
+// Produkte haben zusätzlich art: { tabacon: Artikelnummer, … } (Zuordnung zum Lieferschein).
+// waren:  { preise: { "tabacon:207": { name, einheit, cent, at } } letzter bekannter Preis (KVP je Einheit),
+//           aenderungen: [{ id, sup, nr, name, einheit, gebinde, alt, neu, at, erledigt }] }, siehe lieferschein.js.
 
-const emptyOrder = () => ({ started: null, done: {} });
+const emptyOrder = () => ({ started: null, done: {}, na: {} });
 const GAS_PHOTO = 'gas-zaehler'; // Foto vom Gaszähler, bis der Zählerstand gespeichert ist (IndexedDB „fotos“)
 
 function emptyState() {
   const s = {
     v: 3, route: [], orders: {}, tasks: { items: [], done: {} }, gas: { price: null, draft: '', abzug: '', prevDraft: '', seed: 0, entries: [] }, history: [],
+    waren: { preise: {}, aenderungen: [] },
     ui: { mode: 'tasks', supplier: SUPPLIERS[0].key, view: 'count', scroll: {}, lastBackup: null, newSup: null },
   };
   for (const sup of SUPPLIERS) s.orders[sup.key] = emptyOrder();
@@ -99,15 +105,61 @@ function normalizeHistory(h) {
   const out = [];
   for (const e of Array.isArray(h) ? h : []) {
     if (!e || typeof e !== 'object' || !SUPPLIERS.some(s => s.key === e.sup) || !Number.isFinite(e.at)) continue;
-    const items = [];
-    for (const it of Array.isArray(e.items) ? e.items : []) {
-      const qty = parseInt(it && it.qty, 10);
-      if (!it || !it.id || !(qty > 0)) continue;
-      items.push({ id: String(it.id), name: String(it.name || ''), qty });
-    }
-    out.push({ id: e.id ? String(e.id) : newId(), sup: e.sup, at: e.at, started: Number.isFinite(e.started) ? e.started : null, items });
+    const liste = l => {
+      const items = [];
+      for (const it of Array.isArray(l) ? l : []) {
+        const qty = parseInt(it && it.qty, 10);
+        if (!it || !it.id || !(qty > 0)) continue;
+        items.push({ id: String(it.id), name: String(it.name || ''), qty });
+      }
+      return items;
+    };
+    const entry = { id: e.id ? String(e.id) : newId(), sup: e.sup, at: e.at, started: Number.isFinite(e.started) ? e.started : null, items: liste(e.items) };
+    const na = liste(e.na);
+    if (na.length) entry.na = na;
+    const lf = normalizeLieferung(e.lieferung);
+    if (lf) entry.lieferung = lf;
+    out.push(entry);
   }
   out.sort((a, b) => a.at - b.at);
+  return out;
+}
+
+const centOk = n => (Number.isInteger(n) && n >= 0 ? n : null);
+
+function normalizeLieferung(l) {
+  if (!l || typeof l !== 'object' || !Array.isArray(l.zettel)) return null;
+  const zettel = [];
+  for (const z of l.zettel) {
+    if (!z || typeof z !== 'object' || !Array.isArray(z.rows)) continue;
+    const rows = z.rows.filter(r => r && r.nr).map(r => ({
+      nr: String(r.nr).slice(0, 12), name: String(r.name || ''), menge: Number.isInteger(r.menge) && r.menge > 0 ? r.menge : null,
+      einzel: centOk(r.einzel), gesamt: centOk(r.gesamt), einheit: String(r.einheit || ''),
+    }));
+    zettel.push({
+      id: z.id ? String(z.id) : newId(), at: Number.isFinite(z.at) ? z.at : Date.now(),
+      behaelter: Number.isInteger(z.behaelter) ? z.behaelter : null, von: Number.isInteger(z.von) ? z.von : null,
+      auftrag: z.auftrag ? String(z.auftrag) : null, rows,
+    });
+  }
+  return { zettel };
+}
+
+function normalizeWaren(w) {
+  const out = { preise: {}, aenderungen: [] };
+  if (!w || typeof w !== 'object') return out;
+  for (const [k, p] of Object.entries(w.preise || {})) {
+    if (!p || centOk(p.cent) == null) continue;
+    out.preise[k] = { name: String(p.name || ''), einheit: String(p.einheit || ''), cent: p.cent, at: Number.isFinite(p.at) ? p.at : 0 };
+  }
+  for (const a of Array.isArray(w.aenderungen) ? w.aenderungen : []) {
+    if (!a || !a.nr || centOk(a.alt) == null || centOk(a.neu) == null) continue;
+    out.aenderungen.push({
+      id: a.id ? String(a.id) : newId(), sup: SUPPLIERS.some(s => s.key === a.sup) ? a.sup : 'tabacon', nr: String(a.nr),
+      name: String(a.name || ''), einheit: String(a.einheit || ''), gebinde: Number.isInteger(a.gebinde) ? a.gebinde : null,
+      alt: a.alt, neu: a.neu, at: Number.isFinite(a.at) ? a.at : 0, erledigt: Number.isFinite(a.erledigt) ? a.erledigt : null,
+    });
+  }
   return out;
 }
 
@@ -128,16 +180,19 @@ function normalizeOrder(o, route, k) {
   }
   order.started = Number.isFinite(o.started) ? o.started : null;
   for (const [id, n] of Object.entries(o.done || {})) if (Number.isInteger(n)) order.done[id] = n;
+  for (const [id, v] of Object.entries(o.na || {})) if (v === true) order.na[id] = true;
   return order;
 }
 
 function fixEntry(e) {
   if (e.kind === 'section') return { id: e.id, kind: 'section', name: String(e.name || ''), emoji: String(e.emoji || '').slice(0, 8) };
-  const p = { id: e.id, kind: 'product', name: String(e.name || ''), photo: !!e.photo, soll: null, sup: {}, count: {} };
+  const p = { id: e.id, kind: 'product', name: String(e.name || ''), photo: !!e.photo, soll: null, sup: {}, count: {}, art: {} };
   if (Number.isInteger(e.soll) && e.soll >= 0) p.soll = e.soll;
   for (const s of SUPPLIERS) {
     p.sup[s.key] = !!(e.sup && e.sup[s.key]);
     p.count[s.key] = Math.max(0, parseInt(e.count && e.count[s.key], 10) || 0);
+    const nr = e.art && e.art[s.key];
+    p.art[s.key] = nr ? String(nr).slice(0, 12) : '';
   }
   return p;
 }
@@ -178,6 +233,7 @@ function normalize(s) {
   out.tasks = normalizeTasks(s.tasks);
   out.gas = normalizeGas(s.gas);
   out.history = normalizeHistory(s.history);
+  out.waren = normalizeWaren(s.waren);
   if (out.ui.mode !== 'order' && out.ui.mode !== 'gas') out.ui.mode = 'tasks';
   if (!SUPPLIERS.some(x => x.key === out.ui.supplier)) out.ui.supplier = SUPPLIERS[0].key;
   if (out.ui.view !== 'order') out.ui.view = 'count';
@@ -225,6 +281,9 @@ let search = '';
 const supName = () => SUPPLIERS.find(s => s.key === state.ui.supplier).name;
 const orderItems = k => state.route.filter(e => isProduct(e) && e.sup[k] && e.count[k] > 0).sort(byName);
 const isDone = (p, k) => state.orders[k].done[p.id] === p.count[k];
+const isNa = (p, k) => !!state.orders[k].na[p.id];
+// Erledigt für den Fortschritt: am PC eingegeben oder als „nicht verfügbar“ markiert
+const isHandled = (p, k) => isDone(p, k) || isNa(p, k);
 
 // Was der aktuelle Lieferant beim Durchgehen sieht: seine Produkte und die Abschnitte, in denen welche stehen
 function visibleRoute(k) {
@@ -506,7 +565,7 @@ function updateBadges() {
   const k = state.ui.supplier;
   const items = orderItems(k);
   $('#badgeCount').textContent = items.length || '';
-  $('#badgeOrder').textContent = items.filter(p => !isDone(p, k)).length || '';
+  $('#badgeOrder').textContent = items.filter(p => !isHandled(p, k)).length || '';
 }
 
 function countSummary() {
@@ -639,19 +698,20 @@ function renderOrder() {
 function historyButton() {
   if (!state.history.length) return '';
   const n = state.history.filter(e => e.sup === state.ui.supplier).length;
-  return `<button class="btn big ghost" data-act="history">Frühere Bestellungen${n ? ` (${n})` : ''}</button>`;
+  return `<button class="btn big ghost" data-act="history">Frühere Bestellungen${n ? ` (${n})` : ''}</button>` + lieferButtons();
 }
 
 function orderRow(p, k) {
   const checked = state.orders[k].done[p.id];
-  const done = checked === p.count[k];
-  const changed = checked !== undefined && !done;
+  const na = isNa(p, k);
+  const done = !na && checked === p.count[k];
+  const changed = !na && checked !== undefined && !done;
   return `
-    <li><button class="orow${done ? ' done' : ''}" role="checkbox" aria-checked="${done}" data-act="check" data-id="${p.id}">
+    <li class="orow-wrap"><button class="orow${done ? ' done' : ''}${na ? ' na' : ''}" role="checkbox" aria-checked="${done}" data-act="check" data-id="${p.id}">
       <span class="qty">${p.count[k]}×</span>
-      <span class="name">${esc(p.name)}${changed ? `<small class="changed">geändert, vorher ${checked}×</small>` : ''}</span>
+      <span class="name">${esc(p.name)}${changed ? `<small class="changed">geändert, vorher ${checked}×</small>` : ''}${na ? '<small class="na-text">nicht verfügbar – kommt nicht in den Bestellverlauf</small>' : ''}</span>
       <span class="box"></span>
-    </button></li>`;
+    </button><button class="na-btn${na ? ' on' : ''}" data-act="na" data-id="${p.id}" aria-pressed="${na}" title="Nicht verfügbar" aria-label="${esc(p.name)}: nicht verfügbar">${na ? '↩' : '⛔'}</button></li>`;
 }
 
 const orderDate = ts => new Date(ts).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -659,7 +719,7 @@ const orderDate = ts => new Date(ts).toLocaleString('de-DE', { weekday: 'short',
 function updateOrderProgress() {
   const k = state.ui.supplier;
   const items = orderItems(k);
-  const done = items.filter(p => isDone(p, k)).length;
+  const done = items.filter(p => isHandled(p, k)).length;
   $('#doneText').innerHTML = `<b>${done}</b> von ${items.length} eingegeben`;
   $('#doneBar').style.width = (items.length ? 100 * done / items.length : 0) + '%';
   $('#allDone').hidden = done < items.length;
@@ -674,7 +734,7 @@ function changeCount(id, delta, li) {
   if (!p) return;
   p.count[k] = Math.max(0, p.count[k] + delta);
   const o = state.orders[k];
-  if (!p.count[k]) delete o.done[p.id];
+  if (!p.count[k]) { delete o.done[p.id]; delete o.na[p.id]; }
   if (delta > 0 && !o.started) o.started = Date.now();
   if (!orderItems(k).length) state.orders[k] = emptyOrder();
   save();
@@ -713,6 +773,7 @@ function toggleDone(id, btn) {
   const p = state.route.find(e => e.id === id);
   if (!p) return;
   const done = !isDone(p, k);
+  delete state.orders[k].na[id];
   if (done) state.orders[k].done[id] = p.count[k];
   else delete state.orders[k].done[id];
   save();
@@ -720,7 +781,21 @@ function toggleDone(id, btn) {
   btn.parentElement.outerHTML = orderRow(p, k);
   if (done) main.querySelector(`[data-id="${id}"]`).classList.add('just');
   updateOrderProgress();
-  if (done && orderItems(k).every(x => isDone(x, k))) confetti();
+  if (done && orderItems(k).every(x => isHandled(x, k))) confetti();
+}
+
+// „Nicht verfügbar“: bleibt sichtbar, zählt als erledigt, kommt aber nicht in den Bestellverlauf
+function toggleNa(id, btn) {
+  const k = state.ui.supplier;
+  const p = state.route.find(e => e.id === id);
+  if (!p) return;
+  const o = state.orders[k];
+  if (o.na[id]) delete o.na[id];
+  else { o.na[id] = true; delete o.done[id]; }
+  save();
+  buzz();
+  btn.parentElement.outerHTML = orderRow(p, k);
+  updateOrderProgress();
 }
 
 function confetti() {
@@ -775,7 +850,8 @@ function addToHistory(k) {
     sup: k,
     at: Date.now(),
     started: state.orders[k].started,
-    items: orderItems(k).map(p => ({ id: p.id, name: p.name, qty: p.count[k] })),
+    items: orderItems(k).filter(p => !isNa(p, k)).map(p => ({ id: p.id, name: p.name, qty: p.count[k] })),
+    na: orderItems(k).filter(p => isNa(p, k)).map(p => ({ id: p.id, name: p.name, qty: p.count[k] })),
   };
   state.history.push(entry);
   const err = persist();
@@ -826,7 +902,7 @@ async function shareOrder() {
   const o = state.orders[k];
   const title = `Bestellung ${supName()}`;
   const text = title + (o.started ? ` (${orderDate(o.started)})` : '') + '\n'
-    + orderItems(k).map(p => `${p.count[k]}× ${p.name}`).join('\n');
+    + orderItems(k).filter(p => !isNa(p, k)).map(p => `${p.count[k]}× ${p.name}`).join('\n');
   if (navigator.share) {
     try {
       await navigator.share({ title, text });
@@ -858,6 +934,8 @@ function renderHistory() {
         <h3>${fmtDateTime(e.at)}</h3>
         <p class="hint">${e.items.length === 1 ? '1 Produkt' : e.items.length + ' Produkte'}</p>
         <ul>${e.items.map(it => `<li><span class="qty">${it.qty}×</span><span class="name">${esc(it.name)}</span></li>`).join('')}</ul>
+        ${e.na ? `<p class="hint">Nicht verfügbar: ${e.na.map(it => esc(it.name)).join(', ')}</p>` : ''}
+        ${e.sup === LS_SUP ? `<button type="button" class="btn small" data-ls-open="${esc(e.id)}">📦 Lieferung prüfen${e.lieferung && e.lieferung.zettel.length ? ` (${e.lieferung.zettel.length} Zettel)` : ''}</button>` : ''}
       </section>`).join('')
     : `<p class="hint">Für ${esc(sup.name)} ist noch keine Bestellung gespeichert. Wähle beim Löschen der Bestellliste „Als abgeschickt speichern“.</p>`;
 }
@@ -868,6 +946,13 @@ function openHistory() {
   histDlg.showModal();
   histDlg.scrollTop = 0;
 }
+
+$('#histList').addEventListener('click', e => {
+  const b = e.target.closest('[data-ls-open]');
+  if (!b) return;
+  histDlg.close();
+  openLieferung(b.dataset.lsOpen);
+});
 
 $('#histTabs').addEventListener('click', e => {
   const b = e.target.closest('[data-hsup]');
@@ -893,9 +978,12 @@ main.addEventListener('click', e => {
     case 'delete': return deleteEntry(id);
     case 'to-order': return goToOrder();
     case 'check': return toggleDone(id, btn);
+    case 'na': return toggleNa(id, btn);
     case 'clear-order': return clearOrder();
     case 'share': return shareOrder();
     case 'history': return openHistory();
+    case 'lieferung': return openLieferung();
+    case 'preise': return openPreise();
     case 'backup': return openMenu();
     case 'clear-search':
       search = '';
@@ -1214,7 +1302,7 @@ const SNAPSHOT_REASONS = { weekly: 'automatisch', restore: 'vor dem Wiederherste
 
 async function takeSnapshot(reason) {
   const ids = new Set(state.route.filter(p => isProduct(p) && p.photo).map(p => p.id));
-  const snap = { created: Date.now(), reason, route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, photos: {} };
+  const snap = { created: Date.now(), reason, route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, waren: state.waren, photos: {} };
   for (const [id, blob] of await loadAllPhotos()) if (ids.has(id)) snap.photos[id] = blob;
   await writeTx('punkte', s => s.put(snap, snap.created));
   const old = (await readKeys('punkte')).sort((a, b) => b - a).slice(SNAPSHOT_KEEP);
@@ -1241,7 +1329,7 @@ async function renderSnapshots() {
   }
 }
 
-async function replaceAll(route, orders, tasks, gas, history, photos) {
+async function replaceAll(route, orders, tasks, gas, history, photos, waren) {
   await clearPhotos();
   for (const url of photoUrls.values()) URL.revokeObjectURL(url);
   photoUrls.clear();
@@ -1252,7 +1340,7 @@ async function replaceAll(route, orders, tasks, gas, history, photos) {
   }
   // Ältere Sicherungen kennen kein Propangas: dann bleibt der jetzige Gas-Verlauf erhalten
   // Ältere Sicherungen kennen keine Bestellhistorie: dann ist sie danach leer (normalizeHistory)
-  state = normalize({ route, orders, tasks, gas: gas === undefined ? state.gas : gas, history, ui: { ...state.ui, scroll: {} } });
+  state = normalize({ route, orders, tasks, gas: gas === undefined ? state.gas : gas, history, waren: waren === undefined ? state.waren : waren, ui: { ...state.ui, scroll: {} } });
   editing = false;
   search = '';
   save();
@@ -1274,7 +1362,7 @@ $('#snapList').addEventListener('click', async e => {
   })) return;
   try {
     await takeSnapshot('restore');
-    await replaceAll(snap.route, snap.orders, snap.tasks, snap.gas, snap.history, Object.entries(snap.photos || {}));
+    await replaceAll(snap.route, snap.orders, snap.tasks, snap.gas, snap.history, Object.entries(snap.photos || {}), snap.waren);
   } catch (err) {
     alert('Zurückholen fehlgeschlagen: ' + err.message);
   }
@@ -1295,7 +1383,7 @@ const blobToDataUrl = blob => new Promise((res, rej) => {
 $('#exportBtn').addEventListener('click', async () => {
   try {
     const photos = await loadAllPhotos();
-    const out = { app: 'bestellapp', version: 3, exported: new Date().toISOString(), route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, photos: {} };
+    const out = { app: 'bestellapp', version: 3, exported: new Date().toISOString(), route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, waren: state.waren, photos: {} };
     for (const [id, blob] of photos) out.photos[id] = await blobToDataUrl(blob);
     const file = new Blob([JSON.stringify(out)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -1325,7 +1413,7 @@ $('#importInput').addEventListener('change', async e => {
     return;
   }
   // Sicherungen der alten Fassung (zwei Listen) werden dabei automatisch umgebaut
-  const fresh = normalize({ route: data.route, suppliers: data.suppliers, orders: data.orders, tasks: data.tasks, gas: data.gas === undefined ? state.gas : data.gas, history: data.history, ui: { ...state.ui, scroll: {} } });
+  const fresh = normalize({ route: data.route, suppliers: data.suppliers, orders: data.orders, tasks: data.tasks, gas: data.gas === undefined ? state.gas : data.gas, history: data.history, waren: data.waren === undefined ? state.waren : data.waren, ui: { ...state.ui, scroll: {} } });
   const n = fresh.route.filter(isProduct).length;
   const text = `Die Sicherung enthält ${n} Produkte, ${fresh.tasks.items.length} Aufgaben und ${fresh.history.length} frühere Bestellungen. Alles, was gerade in der App ist, wird dadurch ersetzt.`;
   if (!await ask({ title: 'Sicherung laden?', text, yes: 'Laden', no: 'Abbrechen', danger: true })) return;
@@ -1333,7 +1421,7 @@ $('#importInput').addEventListener('change', async e => {
     const photos = [];
     for (const [id, dataUrl] of Object.entries(data.photos || {})) photos.push([id, await (await fetch(dataUrl)).blob()]);
     if (state.route.some(isProduct) || state.tasks.items.length || state.history.length) await takeSnapshot('import');
-    await replaceAll(fresh.route, fresh.orders, fresh.tasks, fresh.gas, fresh.history, photos);
+    await replaceAll(fresh.route, fresh.orders, fresh.tasks, fresh.gas, fresh.history, photos, fresh.waren);
   } catch (err) {
     alert('Laden fehlgeschlagen: ' + err.message);
   }
