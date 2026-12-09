@@ -144,7 +144,7 @@ function repeatLabel(t) {
 // ---------- Vorlage aus dem Berichtsheft (Wochenablauf laut Kevin, 21.10.2026) ----------
 
 // since = Vorlagen-Version, mit der die Aufgabe dazukam; end = steht am Ende des Arbeitstags
-const SEED_VERSION = 2;
+const SEED_VERSION = 3;
 const SEED = [
   { id: 'v-aufsperren', title: 'Laden aufsperren und Kasse vorbereiten', repeat: 'workdays', shift: 'frueh', since: 1 },
   { id: 'v-zeitungen', title: 'Zeitungen auslegen', repeat: 'workdays', shift: 'frueh', since: 1 },
@@ -159,6 +159,9 @@ const SEED = [
   { id: 'v-auslage', title: 'Auslage und Theke säubern', repeat: 'workdays', since: 1 },
   { id: 'v-mhd', title: 'Mindesthaltbarkeit (MHD) kontrollieren', repeat: 'interval', every: 14, since: 1 },
   { id: 'v-spuelmaschine', title: 'Spülmaschine säubern', repeat: 'interval', every: 14, since: 2 },
+  { id: 'v-hermes', title: 'Hermes: Pakete an Fahrer übergeben und Pakete erhalten', repeat: 'workdays', since: 3 },
+  { id: 'v-dpd', title: 'DPD: Pakete an Fahrer übergeben und Pakete erhalten', repeat: 'workdays', since: 3 },
+  { id: 'v-gls', title: 'GLS: Pakete an Fahrer übergeben und Pakete erhalten', repeat: 'workdays', since: 3 },
   { id: 'v-parkposi', title: 'Parkposi zahlen', repeat: 'workdays', end: true, since: 2 },
   { id: 'v-abrechnung', title: 'Abrechnung', repeat: 'workdays', end: true, since: 2 },
   { id: 'v-inv-lager', title: 'Teilinventur im Lager', repeat: 'pool', since: 1 },
