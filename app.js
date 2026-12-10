@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.9';
+const VERSION = '3.10';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -46,7 +46,13 @@ const TRASH = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" strok
 // waren:  { preise: { "tabacon:207": { name, einheit, cent, at } } letzter bekannter Preis (KVP je Einheit),
 //           aenderungen: [{ id, sup, nr, name, einheit, gebinde, alt, neu, at, erledigt }] }, siehe lieferschein.js.
 
-const emptyOrder = () => ({ started: null, done: {}, na: {} });
+const emptyOrder = () => ({ started: null, done: {}, na: {}, temp: [] });
+// Temporäres Produkt: gilt nur für die laufende Bestellung eines Lieferanten (orders[k].temp), steht nie im Laufweg
+// und verschwindet mit dem Löschen der Bestellliste. Gleiche Form wie ein Produkt, damit Listen und Haken gleich bleiben.
+const tempItem = (k, id, name, n) => ({
+  id: String(id), kind: 'temp', name: String(name || '').trim().slice(0, 80), photo: false, soll: null,
+  sup: { [k]: true }, count: { [k]: Math.max(1, parseInt(n, 10) || 1) },
+});
 const GAS_PHOTO = 'gas-zaehler'; // Foto vom Gaszähler, bis der Zählerstand gespeichert ist (IndexedDB „fotos“)
 
 function emptyState() {
@@ -181,6 +187,9 @@ function normalizeOrder(o, route, k) {
   order.started = Number.isFinite(o.started) ? o.started : null;
   for (const [id, n] of Object.entries(o.done || {})) if (Number.isInteger(n)) order.done[id] = n;
   for (const [id, v] of Object.entries(o.na || {})) if (v === true) order.na[id] = true;
+  for (const t of Array.isArray(o.temp) ? o.temp : []) {
+    if (t && t.id && String(t.name || '').trim()) order.temp.push(tempItem(k, t.id, t.name, t.count && t.count[k]));
+  }
   return order;
 }
 
@@ -279,7 +288,9 @@ state.ui.mode = 'tasks'; // die App startet immer bei den Aufgaben von heute
 let editing = false;
 let search = '';
 const supName = () => SUPPLIERS.find(s => s.key === state.ui.supplier).name;
-const orderItems = k => state.route.filter(e => isProduct(e) && e.sup[k] && e.count[k] > 0).sort(byName);
+const orderItems = k => [...state.route.filter(e => isProduct(e) && e.sup[k] && e.count[k] > 0), ...state.orders[k].temp].sort(byName);
+// Produkt aus dem Laufweg oder temporäres Produkt des Lieferanten
+const findItem = (id, k) => state.route.find(e => e.id === id) || state.orders[k].temp.find(t => t.id === id);
 const isDone = (p, k) => state.orders[k].done[p.id] === p.count[k];
 const isNa = (p, k) => !!state.orders[k].na[p.id];
 // Erledigt für den Fortschritt: am PC eingegeben oder als „nicht verfügbar“ markiert
@@ -571,7 +582,7 @@ function updateBadges() {
 function countSummary() {
   const k = state.ui.supplier;
   const products = state.route.filter(e => isProduct(e) && e.sup[k]);
-  return `${products.length} Produkte · <b>${products.filter(p => p.count[k] > 0).length}</b> ausgewählt`;
+  return `${products.length} Produkte · <b>${orderItems(k).length}</b> ausgewählt`;
 }
 
 function backupNotice() {
@@ -617,7 +628,7 @@ function renderCount() {
     <ul class="list" id="list"></ul>
     ${editing
       ? '<div class="add-btns"><button class="btn big" data-act="add">+ Produkt</button><button class="btn big" data-act="add-section">+ Abschnitt</button></div>'
-      : '<button class="btn primary big confirm" data-act="to-order">Zur Bestellliste →</button>'}`;
+      : '<button class="btn big ghost add-temp" data-act="add-temp">+ Temporäres Produkt</button><button class="btn primary big confirm" data-act="to-order">Zur Bestellliste →</button>'}`;
   renderList();
 }
 
@@ -626,9 +637,12 @@ function renderList() {
   const route = editing ? state.route : visibleRoute(k);
   const q = search.trim().toLowerCase();
   const items = q ? route.filter(e => isProduct(e) && e.name.toLowerCase().includes(q)) : route;
+  // Temporäre Produkte stehen ganz unten, beim Bearbeiten des Laufwegs nicht
+  const temps = editing ? [] : state.orders[k].temp.filter(t => !q || t.name.toLowerCase().includes(q));
   const pos = new Map(state.route.map((e, i) => [e, i]));
-  $('#list').innerHTML = items.length
+  $('#list').innerHTML = items.length || temps.length
     ? items.map(e => editing ? editRow(e, pos.get(e), state.route.length) : isSection(e) ? sectionHeading(e) : countRow(e, k)).join('')
+      + (temps.length ? '<li class="sec temp-sec">Nur für diese Bestellung</li>' + temps.map(t => countRow(t, k)).join('') : '')
     : '<li class="none">Nichts gefunden.</li>';
   main.querySelector('[data-act=clear-search]').hidden = !search;
   updateScrubber();
@@ -638,7 +652,8 @@ function renderList() {
 const sectionHeading = s => `<li class="sec" id="sec-${s.id}">${sectionLabel(s)}</li>`;
 
 function countRow(p, k) {
-  const pills = (p.soll !== null ? `<small class="soll">Soll ${p.soll}</small>` : '')
+  const pills = (p.kind === 'temp' ? '<small class="soll">temporär</small>' : '')
+    + (p.soll !== null ? `<small class="soll">Soll ${p.soll}</small>` : '')
     + (p.count[k] && isDone(p, k) ? '<small class="entered">✓ eingegeben</small>' : '');
   return `
   <li class="row${p.count[k] ? ' on' : ''}" data-id="${p.id}">
@@ -709,7 +724,7 @@ function orderRow(p, k) {
   return `
     <li class="orow-wrap"><button class="orow${done ? ' done' : ''}${na ? ' na' : ''}" role="checkbox" aria-checked="${done}" data-act="check" data-id="${p.id}">
       <span class="qty">${p.count[k]}×</span>
-      <span class="name">${esc(p.name)}${changed ? `<small class="changed">geändert, vorher ${checked}×</small>` : ''}${na ? '<small class="na-text">nicht verfügbar – kommt nicht in den Bestellverlauf</small>' : ''}</span>
+      <span class="name">${esc(p.name)}${p.kind === 'temp' ? '<small class="na-text">temporär, nur diese Bestellung</small>' : ''}${changed ? `<small class="changed">geändert, vorher ${checked}×</small>` : ''}${na ? '<small class="na-text">nicht verfügbar – kommt nicht in den Bestellverlauf</small>' : ''}</span>
       <span class="box"></span>
     </button><button class="na-btn${na ? ' on' : ''}" data-act="na" data-id="${p.id}" aria-pressed="${na}" title="Nicht verfügbar" aria-label="${esc(p.name)}: nicht verfügbar">${na ? '↩' : '⛔'}</button></li>`;
 }
@@ -730,8 +745,9 @@ function updateOrderProgress() {
 
 function changeCount(id, delta, li) {
   const k = state.ui.supplier;
-  const p = state.route.find(x => x.id === id);
+  const p = findItem(id, k);
   if (!p) return;
+  if (p.kind === 'temp' && p.count[k] + delta < 1) return removeTemp(p);
   p.count[k] = Math.max(0, p.count[k] + delta);
   const o = state.orders[k];
   if (!p.count[k]) { delete o.done[p.id]; delete o.na[p.id]; }
@@ -743,6 +759,63 @@ function changeCount(id, delta, li) {
   main.querySelector(`[data-id="${id}"] .count`).classList.add('pop');
   $('#countText').innerHTML = countSummary();
   updateBadges();
+}
+
+// ---------- Temporäre Produkte ----------
+
+const tempDlg = $('#tempDlg');
+
+function openTemp() {
+  $('#tempTitle').textContent = `Temporäres Produkt (${supName()})`;
+  $('#tempName').value = '';
+  $('#tempHint').hidden = true;
+  tempDlg.returnValue = '';
+  tempDlg.showModal();
+  $('#tempName').focus();
+}
+
+// Ohne Namen bleibt das Fenster offen
+$('#tempAdd').addEventListener('click', e => {
+  if ($('#tempName').value.trim()) return;
+  e.preventDefault();
+  $('#tempHint').hidden = false;
+  $('#tempName').focus();
+});
+// Enter im Namensfeld heißt „Hinzufügen“ (sonst würde der erste Knopf, „Abbrechen“, auslösen)
+$('#tempName').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  $('#tempAdd').click();
+});
+tempDlg.addEventListener('close', () => {
+  if (tempDlg.returnValue === 'add') addTemp($('#tempName').value);
+});
+
+function addTemp(name) {
+  const k = state.ui.supplier;
+  const o = state.orders[k];
+  const t = tempItem(k, newId(), name, 1);
+  o.temp.push(t);
+  if (!o.started) o.started = Date.now();
+  if (!save()) { o.temp.pop(); return; }
+  buzz();
+  search = '';
+  renderCount();
+  const li = main.querySelector(`[data-id="${t.id}"]`);
+  if (li) { li.scrollIntoView({ block: 'center' }); li.classList.add('moved'); }
+}
+
+// −1 bei Menge 1: temporäres Produkt nach Rückfrage ganz aus der Bestellung nehmen
+async function removeTemp(p) {
+  const k = state.ui.supplier;
+  if (!await ask({ title: 'Temporäres Produkt entfernen?', text: `„${p.name}“ wird aus dieser Bestellung entfernt.`, yes: 'Entfernen', no: 'Behalten', danger: true })) return;
+  const o = state.orders[k];
+  o.temp = o.temp.filter(t => t !== p);
+  delete o.done[p.id];
+  delete o.na[p.id];
+  if (!orderItems(k).length) state.orders[k] = emptyOrder();
+  save();
+  render();
 }
 
 function move(id, delta) {
@@ -770,7 +843,7 @@ async function goToOrder() {
 
 function toggleDone(id, btn) {
   const k = state.ui.supplier;
-  const p = state.route.find(e => e.id === id);
+  const p = findItem(id, k);
   if (!p) return;
   const done = !isDone(p, k);
   delete state.orders[k].na[id];
@@ -787,7 +860,7 @@ function toggleDone(id, btn) {
 // „Nicht verfügbar“: bleibt sichtbar, zählt als erledigt, kommt aber nicht in den Bestellverlauf
 function toggleNa(id, btn) {
   const k = state.ui.supplier;
-  const p = state.route.find(e => e.id === id);
+  const p = findItem(id, k);
   if (!p) return;
   const o = state.orders[k];
   if (o.na[id]) delete o.na[id];
@@ -935,7 +1008,10 @@ function renderHistory() {
         <p class="hint">${e.items.length === 1 ? '1 Produkt' : e.items.length + ' Produkte'}</p>
         <ul>${e.items.map(it => `<li><span class="qty">${it.qty}×</span><span class="name">${esc(it.name)}</span></li>`).join('')}</ul>
         ${e.na ? `<p class="hint">Nicht verfügbar: ${e.na.map(it => esc(it.name)).join(', ')}</p>` : ''}
-        ${e.sup === LS_SUP ? `<button type="button" class="btn small" data-ls-open="${esc(e.id)}">📦 Lieferung prüfen${e.lieferung && e.lieferung.zettel.length ? ` (${e.lieferung.zettel.length} Zettel)` : ''}</button>` : ''}
+        <div class="hist-btns">
+          ${e.sup === LS_SUP ? `<button type="button" class="btn small" data-ls-open="${esc(e.id)}">📦 Lieferung prüfen${e.lieferung && e.lieferung.zettel.length ? ` (${e.lieferung.zettel.length} Zettel)` : ''}</button>` : ''}
+          <button type="button" class="btn small ghost" data-hist-del="${esc(e.id)}">🗑 Löschen</button>
+        </div>
       </section>`).join('')
     : `<p class="hint">Für ${esc(sup.name)} ist noch keine Bestellung gespeichert. Wähle beim Löschen der Bestellliste „Als abgeschickt speichern“.</p>`;
 }
@@ -948,11 +1024,34 @@ function openHistory() {
 }
 
 $('#histList').addEventListener('click', e => {
+  const del = e.target.closest('[data-hist-del]');
+  if (del) return deleteHistory(del.dataset.histDel);
   const b = e.target.closest('[data-ls-open]');
   if (!b) return;
   histDlg.close();
   openLieferung(b.dataset.lsOpen);
 });
+
+// Einzelne gespeicherte Bestellung löschen (z. B. ein Test). Produkte und aktuelle Bestellliste bleiben unverändert.
+async function deleteHistory(id) {
+  const e = state.history.find(x => x.id === id);
+  if (!e) return;
+  const n = e.items.length;
+  const sup = SUPPLIERS.find(s => s.key === e.sup).name;
+  const zettel = e.lieferung && e.lieferung.zettel.length ? ' Die dazu gelesenen Lieferscheine werden mit gelöscht.' : '';
+  if (!await ask({
+    title: 'Bestellung löschen?',
+    text: `Die ${sup}-Bestellung vom ${fmtDateTime(e.at)} (${n === 1 ? '1 Produkt' : n + ' Produkte'}) wird aus „Frühere Bestellungen“ gelöscht.${zettel} Deine Produkte und die aktuelle Bestellliste bleiben, wie sie sind.`,
+    yes: 'Löschen',
+    no: 'Abbrechen',
+    danger: true,
+  })) return;
+  const i = state.history.indexOf(e);
+  state.history.splice(i, 1);
+  if (!save()) { state.history.splice(i, 0, e); return; }
+  renderHistory();
+  render(); // Knopf „Frühere Bestellungen (n)“ aktualisieren
+}
 
 $('#histTabs').addEventListener('click', e => {
   const b = e.target.closest('[data-hsup]');
@@ -977,6 +1076,7 @@ main.addEventListener('click', e => {
     case 'down': return move(id, 1);
     case 'delete': return deleteEntry(id);
     case 'to-order': return goToOrder();
+    case 'add-temp': return openTemp();
     case 'check': return toggleDone(id, btn);
     case 'na': return toggleNa(id, btn);
     case 'clear-order': return clearOrder();

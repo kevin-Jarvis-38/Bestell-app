@@ -870,6 +870,87 @@ async function reset() {
         'Neustart/Sicherung: Nicht-verfügbar, Zettel, Zuordnung und Preise bleiben erhalten');
     }
 
+    // ---------- Temporäre Produkte (nur für die laufende Bestellung) ----------
+    step('temporäre Produkte');
+    {
+      await reset();
+      w().localStorage.setItem('bestellapp', JSON.stringify({
+        v: 3,
+        route: [{ id: 't-a', kind: 'product', name: 'Apfelsaft', sup: { lekkerland: true, tabacon: false }, count: { lekkerland: 2, tabacon: 0 } }],
+        orders: {},
+        history: [
+          { id: 'h-test', sup: 'lekkerland', at: Date.UTC(2026, 11, 1, 9), items: [{ id: 't-a', name: 'Apfelsaft', qty: 1 }] },
+          { id: 'h-echt', sup: 'lekkerland', at: Date.UTC(2026, 11, 8, 9), items: [{ id: 't-a', name: 'Apfelsaft', qty: 3 }] },
+        ],
+        ui: { supplier: 'lekkerland', view: 'count', lastBackup: Date.now() },
+      }));
+      await load();
+      check(q('[data-act=add-temp]') && !q('.temp-sec'), 'Knopf „+ Temporäres Produkt“ unter der Produktliste');
+      click('[data-act=add-temp]'); await wait(100);
+      check(q('#tempDlg').open && q('#tempTitle').textContent.includes('Lekkerland'), 'Fenster für ein temporäres Produkt öffnet sich');
+      click('#tempAdd'); await wait(100);
+      check(q('#tempDlg').open && !q('#tempHint').hidden && !stored().orders.lekkerland.temp.length, 'Ohne Namen bleibt das Fenster offen und weist darauf hin');
+      q('#tempName').value = 'Ostereier Sonderposten';
+      click('#tempAdd'); await wait(250);
+      let st = stored();
+      const tmp = st.orders.lekkerland.temp;
+      check(!q('#tempDlg').open && tmp.length === 1 && tmp[0].name === 'Ostereier Sonderposten' && tmp[0].count.lekkerland === 1
+        && st.route.length === 1 && !st.orders.tabacon.temp.length, 'Temporäres Produkt mit Menge 1 nur in der Lekkerland-Bestellung, nicht im Laufweg');
+      const tid = tmp[0].id;
+      check(q('.temp-sec') && q('#list').lastElementChild.dataset.id === tid, 'Steht ganz unten unter „Nur für diese Bestellung“');
+      click(`[data-id="${tid}"] [data-act=plus]`); await wait(100);
+      check(stored().orders.lekkerland.temp[0].count.lekkerland === 2 && q('#countText').textContent.includes('2 ausgewählt'), '+1 zählt hoch und zählt als ausgewählt');
+      click('[data-act=toggle-edit]');
+      check(!q(`[data-id="${tid}"]`), 'Beim Bearbeiten des Laufwegs nicht sichtbar');
+      click('[data-act=toggle-edit]');
+      click('[data-view-tab=order]'); await wait(100);
+      check(orderList() === '2x Apfelsaft|2x Ostereier Sonderposten' && q(`.orow[data-id="${tid}"]`).textContent.includes('temporär'),
+        'Bestellliste zeigt es alphabetisch mit Hinweis „temporär“');
+      click(`.orow[data-id="${tid}"]`); await wait(100);
+      check(stored().orders.lekkerland.done[tid] === 2 && q(`.orow[data-id="${tid}"]`).classList.contains('done') && orderList().includes('Ostereier'),
+        'Abhaken: bleibt abgehakt in der Liste stehen');
+      await load();
+      click('[data-view-tab=order]'); await wait(100);
+      check(orderList().includes('2x Ostereier Sonderposten') && q(`.orow[data-id="${tid}"]`).classList.contains('done'), 'Nach Neustart noch da und abgehakt');
+      click('[data-act=clear-order]'); await wait(100);
+      click('#clearDlg [value=save]'); await wait(250);
+      st = stored();
+      check(histText(st.history[st.history.length - 1]) === '2x Apfelsaft|2x Ostereier Sonderposten' && !st.orders.lekkerland.temp.length
+        && st.route.length === 1 && st.route[0].name === 'Apfelsaft', 'Als abgeschickt gespeichert: steht im Verlauf, ist danach weg, Produktliste unverändert');
+      click('[data-act=add-temp]'); await wait(100);
+      q('#tempName').value = 'Testware';
+      q('#tempName').dispatchEvent(new (w().KeyboardEvent)('keydown', { key: 'Enter', bubbles: true })); await wait(250);
+      const t2 = stored().orders.lekkerland.temp[0];
+      check(t2 && t2.name === 'Testware' && !q('#tempDlg').open, 'Enter im Namensfeld fügt hinzu');
+      click(`[data-id="${t2.id}"] [data-act=minus]`); await wait(100);
+      check(q('#askDlg').open && q('#askTitle').textContent.includes('entfernen'), '−1 bei Menge 1 fragt nach');
+      await answer(false);
+      check(stored().orders.lekkerland.temp.length === 1, '„Behalten“ lässt es stehen');
+      click(`[data-id="${t2.id}"] [data-act=minus]`); await wait(100);
+      await answer(true);
+      check(!stored().orders.lekkerland.temp.length && !q('.temp-sec') && !stored().orders.lekkerland.started, '„Entfernen“ nimmt es aus der Bestellung');
+      const n = w().normalize({ orders: { lekkerland: { temp: [{ id: 'x', name: '  Kekse ', count: { lekkerland: 3 } }, { id: 'y', name: '' }, null] } } });
+      check(n.orders.lekkerland.temp.length === 1 && n.orders.lekkerland.temp[0].name === 'Kekse' && n.orders.lekkerland.temp[0].count.lekkerland === 3
+        && Array.isArray(n.orders.tabacon.temp) && !n.orders.tabacon.temp.length, 'Alte und kaputte Daten: temporäre Produkte werden sauber eingelesen');
+
+      // ---------- Einzelne Bestellung aus dem Verlauf löschen ----------
+      step('Bestellung aus dem Verlauf löschen');
+      click('[data-view-tab=order]'); await wait(100);
+      click('[data-act=history]'); await wait(100);
+      check(q('#histDlg').open && qa('#histList .hist').length === 3, 'Verlauf zeigt drei Lekkerland-Bestellungen');
+      click('#histList [data-hist-del="h-test"]'); await wait(100);
+      check(q('#askDlg').open && q('#askText').textContent.includes('1 Produkt') && q('#askText').textContent.includes('Lekkerland'), 'Löschen fragt nach');
+      await answer(false);
+      check(stored().history.length === 3, 'Abbrechen löscht nichts');
+      click('#histList [data-hist-del="h-test"]'); await wait(100);
+      await answer(true);
+      st = stored();
+      check(st.history.length === 2 && !st.history.some(e => e.id === 'h-test') && st.history.some(e => e.id === 'h-echt')
+        && qa('#histList .hist').length === 2 && q('#histDlg').open, 'Nur die gewählte Bestellung ist weg, die anderen bleiben');
+      check(q('[data-act=history]').textContent.includes('(2)'), 'Knopf „Frühere Bestellungen“ zeigt die neue Anzahl');
+      click('#histDlg [value=close]'); await wait(100);
+    }
+
     // ---------- Offline-Speicher ----------
     const cacheName = (await w().caches.keys()).find(k => k.startsWith('bestellapp'));
     const cachedApp = cacheName && await (await (await w().caches.open(cacheName)).match('app.js')).text();
