@@ -917,6 +917,10 @@ async function reset() {
       st = stored();
       check(histText(st.history[st.history.length - 1]) === '2x Apfelsaft|2x Ostereier Sonderposten' && !st.orders.lekkerland.temp.length
         && st.route.length === 1 && st.route[0].name === 'Apfelsaft', 'Als abgeschickt gespeichert: steht im Verlauf, ist danach weg, Produktliste unverändert');
+      const hl = st.history[st.history.length - 1];
+      const hn = w().normalize(JSON.parse(JSON.stringify(st))).history.find(e => e.id === hl.id);
+      check(hl.items.find(i => i.name === 'Ostereier Sonderposten').temp === true && !('temp' in hl.items.find(i => i.name === 'Apfelsaft'))
+        && hn.items.find(i => i.name === 'Ostereier Sonderposten').temp === true, 'Verlauf merkt sich „temporär“, auch nach Neustart/Sicherung');
       click('[data-act=add-temp]'); await wait(100);
       q('#tempName').value = 'Testware';
       q('#tempName').dispatchEvent(new (w().KeyboardEvent)('keydown', { key: 'Enter', bubbles: true })); await wait(250);
@@ -938,6 +942,8 @@ async function reset() {
       click('[data-view-tab=order]'); await wait(100);
       click('[data-act=history]'); await wait(100);
       check(q('#histDlg').open && qa('#histList .hist').length === 3, 'Verlauf zeigt drei Lekkerland-Bestellungen');
+      const hRows = qa('#histList li').map(li => li.textContent.replace(/\s+/g, ' ').trim());
+      check(hRows.includes('2×Ostereier Sonderposten temporär') && hRows.includes('2×Apfelsaft'), 'Verlauf zeigt „temporär“ nur beim temporären Produkt');
       click('#histList [data-hist-del="h-test"]'); await wait(100);
       check(q('#askDlg').open && q('#askText').textContent.includes('1 Produkt') && q('#askText').textContent.includes('Lekkerland'), 'Löschen fragt nach');
       await answer(false);

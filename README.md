@@ -51,7 +51,8 @@ Die App startet immer bei den Aufgaben von heute.
 - **Temporäre Produkte:** Knopf „+ Temporäres Produkt“ ganz unten in „Durchgehen“. Gilt nur für die laufende Bestellung
   des gewählten Lieferanten (`orders[k].temp`), kommt nie in den Laufweg und steht unter „Nur für diese Bestellung“.
   In der Bestellliste wie ein normales Produkt (abhaken, „nicht verfügbar“, Teilen, Historie), mit Hinweis
-  „temporär“. −1 bei Menge 1 entfernt es nach Rückfrage; beim Löschen der Bestellliste verschwindet es von selbst.
+  „temporär“, auch im Verlauf (`history[].items[].temp`). −1 bei Menge 1 entfernt es nach Rückfrage; beim Löschen der
+  Bestellliste verschwindet es von selbst.
 - **Bearbeiten:** Reihenfolge mit ▲/▼ oder über Position bzw. Abschnitt im Produktfenster, Papierkorb zum Löschen.
 - **Bestellliste:** entsteht live aus den Zählern (alles > 0, alphabetisch). Nachträglich gezählte Produkte erscheinen
   sofort. Abhaken, was am PC eingegeben ist (wird durchgestrichen, in „Durchgehen“ steht „✓ eingegeben“); ändert sich

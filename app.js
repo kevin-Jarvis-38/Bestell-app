@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.10';
+const VERSION = '3.11';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -116,7 +116,7 @@ function normalizeHistory(h) {
       for (const it of Array.isArray(l) ? l : []) {
         const qty = parseInt(it && it.qty, 10);
         if (!it || !it.id || !(qty > 0)) continue;
-        items.push({ id: String(it.id), name: String(it.name || ''), qty });
+        items.push(it.temp === true ? { id: String(it.id), name: String(it.name || ''), qty, temp: true } : { id: String(it.id), name: String(it.name || ''), qty });
       }
       return items;
     };
@@ -915,6 +915,9 @@ function confetti() {
   });
 }
 
+// Eintrag für die Historie; temporäre Produkte behalten ihr Kennzeichen, damit der Verlauf „temporär“ zeigt
+const histItem = (p, k) => (p.kind === 'temp' ? { id: p.id, name: p.name, qty: p.count[k], temp: true } : { id: p.id, name: p.name, qty: p.count[k] });
+
 // Speichert die jetzige Bestellung des Lieferanten in der Historie. Klappt das Speichern nicht,
 // wird der Eintrag zurückgenommen und die Bestellliste bleibt stehen.
 function addToHistory(k) {
@@ -923,8 +926,8 @@ function addToHistory(k) {
     sup: k,
     at: Date.now(),
     started: state.orders[k].started,
-    items: orderItems(k).filter(p => !isNa(p, k)).map(p => ({ id: p.id, name: p.name, qty: p.count[k] })),
-    na: orderItems(k).filter(p => isNa(p, k)).map(p => ({ id: p.id, name: p.name, qty: p.count[k] })),
+    items: orderItems(k).filter(p => !isNa(p, k)).map(p => histItem(p, k)),
+    na: orderItems(k).filter(p => isNa(p, k)).map(p => histItem(p, k)),
   };
   state.history.push(entry);
   const err = persist();
@@ -1006,8 +1009,8 @@ function renderHistory() {
     ? list.map(e => `<section class="hist" data-hist="${esc(e.id)}">
         <h3>${fmtDateTime(e.at)}</h3>
         <p class="hint">${e.items.length === 1 ? '1 Produkt' : e.items.length + ' Produkte'}</p>
-        <ul>${e.items.map(it => `<li><span class="qty">${it.qty}×</span><span class="name">${esc(it.name)}</span></li>`).join('')}</ul>
-        ${e.na ? `<p class="hint">Nicht verfügbar: ${e.na.map(it => esc(it.name)).join(', ')}</p>` : ''}
+        <ul>${e.items.map(it => `<li><span class="qty">${it.qty}×</span><span class="name">${esc(it.name)}${it.temp ? ' <small class="soll">temporär</small>' : ''}</span></li>`).join('')}</ul>
+        ${e.na ? `<p class="hint">Nicht verfügbar: ${e.na.map(it => esc(it.name) + (it.temp ? ' (temporär)' : '')).join(', ')}</p>` : ''}
         <div class="hist-btns">
           ${e.sup === LS_SUP ? `<button type="button" class="btn small" data-ls-open="${esc(e.id)}">📦 Lieferung prüfen${e.lieferung && e.lieferung.zettel.length ? ` (${e.lieferung.zettel.length} Zettel)` : ''}</button>` : ''}
           <button type="button" class="btn small ghost" data-hist-del="${esc(e.id)}">🗑 Löschen</button>
