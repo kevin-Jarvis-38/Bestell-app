@@ -48,6 +48,10 @@ Die App startet immer bei den Aufgaben von heute.
   Jedes Produkt hat Foto, Soll-Bestand und Häkchen, bei welchen Lieferanten es bestellt wird.
 - **Durchgehen:** je Lieferant nur seine Produkte, mit +1/−1, Suche und Sprungknöpfen zu den Abschnitten. Bei langen
   Listen gibt es rechts eine Scroll-Leiste: Griff ziehen oder auf die Leiste tippen, eine Blase zeigt den Abschnitt.
+- **Temporäre Produkte:** Knopf „+ Temporäres Produkt“ ganz unten in „Durchgehen“. Gilt nur für die laufende Bestellung
+  des gewählten Lieferanten (`orders[k].temp`), kommt nie in den Laufweg und steht unter „Nur für diese Bestellung“.
+  In der Bestellliste wie ein normales Produkt (abhaken, „nicht verfügbar“, Teilen, Historie), mit Hinweis
+  „temporär“. −1 bei Menge 1 entfernt es nach Rückfrage; beim Löschen der Bestellliste verschwindet es von selbst.
 - **Bearbeiten:** Reihenfolge mit ▲/▼ oder über Position bzw. Abschnitt im Produktfenster, Papierkorb zum Löschen.
 - **Bestellliste:** entsteht live aus den Zählern (alles > 0, alphabetisch). Nachträglich gezählte Produkte erscheinen
   sofort. Abhaken, was am PC eingegeben ist (wird durchgestrichen, in „Durchgehen“ steht „✓ eingegeben“); ändert sich
@@ -57,7 +61,8 @@ Die App startet immer bei den Aufgaben von heute.
   „Abbrechen“. Klappt das Speichern nicht, bleibt die Bestellliste stehen.
 - **Frühere Bestellungen:** Knopf in der Bestellliste, getrennt nach Lekkerland und Tabacon, neueste oben. Die Historie
   liegt nur auf dem Handy und ist in Sicherungen und Wiederherstellungspunkten enthalten; ältere Sicherungen ohne
-  Historie laden mit leerer Historie.
+  Historie laden mit leerer Historie. Einzelne Bestellungen lassen sich mit „🗑 Löschen“ (mit Rückfrage) entfernen,
+  z. B. ein Test; Produkte und die aktuelle Bestellliste bleiben dabei unverändert.
 - Alles wird sofort auf dem Handy gespeichert. Sicherung über das Wolken-Symbol oben rechts; die App erinnert daran,
   wenn die letzte Sicherung älter als 7 Tage ist.
 - **Wiederherstellungspunkte:** einmal pro Woche legt die App beim Öffnen selbst eine Kopie von allem an (die letzten 4),

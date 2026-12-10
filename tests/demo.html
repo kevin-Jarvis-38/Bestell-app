@@ -21,7 +21,11 @@ if (params.has('lang')) for (let i = 0; i < 60; i++) {
 // Brötchen und Feuerzeug sind eingegeben, Laugenbrezel wurde danach von 2 auf 4 geändert
 const done = { p1: 6, p12: 5, p3: 2 };
 localStorage.setItem('bestellapp', JSON.stringify({
-  v: 3, route, orders: { lekkerland: { started: Date.now() - 3600e3, done }, tabacon: { started: null, done: {} } },
+  // ?temp = ein temporäres Produkt in der Lekkerland-Bestellung
+  v: 3, route, orders: {
+    lekkerland: { started: Date.now() - 3600e3, done, temp: params.has('temp') ? [{ id: 'x1', name: 'Ostereier Sonderposten', count: { lekkerland: 3 } }] : [] },
+    tabacon: { started: null, done: {} },
+  },
   tasks: {
     items: [
       { id: 't1', title: 'Kasse zählen', repeat: 'weekly', weekday: 2, shift: 'any', created: '2026-10-01' },
@@ -61,6 +65,12 @@ const timer = setInterval(() => {
   else if (params.get('mode') !== 'tasks') click('[data-mode-tab=order]');
   if (params.has('scrub')) iframe.contentWindow.scrollTo(0, 1400);
   if (params.has('unten')) setTimeout(() => iframe.contentWindow.scrollTo(0, doc.querySelector('#gasPaper').getBoundingClientRect().top - 330), 300);
+  // ?ende scrollt ganz nach unten, ?tempdlg öffnet das Fenster für ein temporäres Produkt
+  if (params.has('ende')) setTimeout(() => iframe.contentWindow.scrollTo(0, doc.body.scrollHeight), 300);
+  if (params.has('tempdlg')) {
+    click('[data-act=add-temp]');
+    doc.querySelector('#tempName').value = 'Ostereier Sonderposten';
+  }
   if (params.has('month')) click('#monthBtn');
   if (params.has('pool')) iframe.contentWindow.scrollTo(0, doc.querySelector('details.pool').getBoundingClientRect().top - 260);
   if (params.has('newtask')) {

@@ -430,6 +430,10 @@ main.enter { animation: fadeUp 0.25s ease-out; }
 .btn.ghost { background: transparent; }
 .btn.danger.ghost { color: var(--danger); border-color: transparent; box-shadow: none; }
 .btn.confirm { margin-top: 22px; min-height: 64px; font-size: 19px; }
+.btn.add-temp { width: 100%; margin-top: 14px; border-style: dashed; }
+.add-temp + .btn.confirm { margin-top: 12px; }
+.hist-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.hist-btns [data-hist-del] { color: var(--danger); }
 .btn:active { transform: scale(0.98); filter: brightness(0.95); }
 
 /* ---------- Fenster ---------- */
