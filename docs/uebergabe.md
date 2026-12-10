@@ -1,5 +1,12 @@
 # Übergabe-Protokoll
 
+## 10.12.2026 (spät) · Claude Code
+
+**Erledigt (Branch `claude/verlauf-temporaer`, Version 3.11, `CACHE` bestellapp-22):** Temporäre Produkte behalten im
+Verlauf das Kennzeichen `temp: true` (auch in `na`), „Frühere Bestellungen“ zeigt dahinter „temporär“ (Kevins Wunsch).
+`normalizeHistory()` übernimmt das Feld. 2 neue Checks, alle OK (bekannter Bilder-Fehler unverändert). Bestellungen,
+die mit 3.10 gespeichert wurden, haben das Kennzeichen noch nicht.
+
 ## 10.12.2026 · Claude Code
 
 **Erledigt (Branch `claude/temporaere-produkte`, noch nicht live, Version 3.10, `CACHE` bestellapp-21):**
