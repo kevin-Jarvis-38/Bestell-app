@@ -59,7 +59,7 @@ Kevin lässt ChatGPT und Claude Code gemeinsam an diesem Projekt arbeiten.
   „am PC zu prüfen“ in die Übergabe – Claude prüft es dann.
 - **Vor dem Start:** neuesten Stand von `main` holen und `docs/uebergabe.md` lesen (was ist offen, wer arbeitet
   woran).
-- **Arbeiten in eigenen Branches:** `chatgpt/<thema>` bzw. `claude/<thema>`. Nie direkt auf `main` committen, nie
+- **Arbeiten in eigenen Branches:** `gpt/<thema>` bzw. `claude/<thema>`. Nie direkt auf `main` committen, nie
   force-pushen, keine fremden Branches umschreiben.
 - **Nach der Arbeit:** Pull Request nach `main` mit kurzer Beschreibung (was, warum, wie getestet) und einen Eintrag
   oben in `docs/uebergabe.md` (Datum, wer, was erledigt, was offen). Kevin entscheidet über das Mergen.
