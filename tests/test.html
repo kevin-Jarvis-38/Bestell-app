@@ -747,6 +747,10 @@ async function reset() {
       };
       click('#menuBtn'); await wait(100);
       click('#restorePhotosBtn');
+      // Die Abschlussmeldung kommt per alert(); abfangen, sonst bleibt der unsichtbare Chrome in run-test.ps1 stehen
+      const origPhotoAlert = W.alert;
+      let photoMsg = '';
+      W.alert = m => { photoMsg = String(m); };
       const photoDt = new W.DataTransfer();
       photoDt.items.add(new W.File([JSON.stringify(onlyPhotosBackup)], 'bilder.json', { type: 'application/json' }));
       q('#photosImportInput').files = photoDt.files;
@@ -754,7 +758,12 @@ async function reset() {
       await wait(300);
       await answer(true);
       await wait(400);
+      W.alert = origPhotoAlert;
+      check(photoMsg.includes('1 Produktbilder wurden wiederhergestellt'), 'Nur-Bilder-Wiederherstellung meldet, wie viele Bilder zurück sind');
       const afterSelective = stored();
+      // Erwartet: Das Produkt mit dem zurückgeholten Bild ist als „hat ein Foto“ markiert (sonst würde es nicht
+      // angezeigt). Alles andere bleibt genau gleich.
+      beforeSelective.route.find(p => p.id === target.id).photo = true;
       const restoredBlob = await new Promise((resolve, reject) => {
         const req = photoDb.transaction('fotos').objectStore('fotos').get(target.id);
         req.onsuccess = () => resolve(req.result);
