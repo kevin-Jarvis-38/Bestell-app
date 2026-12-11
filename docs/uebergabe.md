@@ -1,5 +1,10 @@
 # Übergabe-Protokoll
 
+## 11.12.2026 (Nachtrag) · Claude Code
+
+**Erledigt:** Branch-Präfix für ChatGPT in `AGENTS.md` von `chatgpt/` auf `gpt/` umgestellt (Kevins Entscheidung vom
+01.12.2026, gilt in allen Projekten). Ersetzt den geschlossenen PR #1, der Konflikte hatte. Keine App-Datei geändert.
+
 ## 11.12.2026 · Claude Code
 
 **Erledigt (Branch `claude/bilder-test-reparieren`, nur Tests, App unverändert):**
