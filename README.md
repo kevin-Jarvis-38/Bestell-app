@@ -42,6 +42,21 @@ Die App startet immer bei den Aufgaben von heute.
 - Die Texterkennung (ca. 11 MB) holt das Handy beim ersten Öffnen von ProGas und hebt sie im Offline-Speicher
   `workie-ocr-1` auf.
 
+## Lieferkontrolle (`lieferschein.js`)
+
+- Eigener Bereich unten in der Leiste, braucht keine Bestellliste. Tabacon-Lieferscheine (Packzettel) fotografieren:
+  „📷 Foto aufnehmen“, danach „Nächstes Foto“ für jeden weiteren Behälter, oder mehrere Bilder „Aus der Galerie“.
+  Die Fotos liegen erst in einem Stapel (Vorschau, ✕ entfernt einzelne) und werden mit „Alle … Fotos auswerten“
+  gemeinsam gelesen. Der Stapel liegt nur im Speicher; nicht lesbare Fotos bleiben markiert darin stehen.
+- Zettel mit derselben Auftragsnummer gehören zu einer Lieferung (`state.lieferungen`). Ein Behälter, der schon
+  gelesen ist, zählt nie doppelt. Ein Foto ohne lesbare Auftragsnummer kommt zur einzigen Auftragsnummer des Stapels.
+- Prüfung je Zettel: Menge = Gesamt ÷ Einzel, verglichen mit der gedruckten Menge und mit der Summenzeile (Menge und
+  Betrag, auch mit Tausenderpunkt wie „2.593,00“). Widerspricht sich etwas, wird nichts geraten: die Menge bleibt leer
+  und wird zum Abschreiben angezeigt, der Zettel ist mit ⚠ markiert („Positionen ergeben 31, Summenzeile sagt 30“).
+- Die Lieferung zeigt die Gesamtmenge aller gelesenen Behälter (✓ bestätigt oder ⚠), fehlende Behälter und wahlweise
+  den Abgleich mit einer gespeicherten Tabacon-Bestellung.
+- „📦 Lieferung prüfen“ an einer früheren Bestellung gibt es weiter (alte Zettel bleiben dort, `history[].lieferung`).
+
 ## Bestellung
 
 - **Laufweg:** ein gemeinsamer Weg durch den Laden für alle Lieferanten, unterteilt in Abschnitte (Überschriften).

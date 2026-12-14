@@ -97,9 +97,29 @@ body[data-mode="gas"] {
   }
 }
 
-/* Bestellung, Aufgaben und Propangas sind getrennte Bereiche */
+body[data-mode="lieferung"] {
+  --accent: #7048e8;
+  --accent-strong: #5f3dc4;
+  --accent-soft: #f3f0ff;
+  --accent-grad: linear-gradient(135deg, #9775fa, #7048e8);
+  --head-grad: linear-gradient(135deg, #9775fa 0%, #7048e8 50%, #4c2fa8 100%);
+  --on-accent: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  body[data-mode="lieferung"] {
+    --accent: #9775fa;
+    --accent-strong: #b197fc;
+    --accent-soft: #261c45;
+    --accent-grad: linear-gradient(135deg, #b197fc, #845ef7);
+    --head-grad: linear-gradient(135deg, #6741d9 0%, #5f3dc4 50%, #3b2380 100%);
+    --on-accent: #150d2b;
+  }
+}
+
+/* Bestellung, Aufgaben, Lieferkontrolle und Propangas sind getrennte Bereiche */
 body[data-mode="tasks"] .order-only, body[data-mode="order"] .tasks-only,
-body[data-mode="gas"] .order-only, body[data-mode="gas"] .tasks-only { display: none !important; }
+body[data-mode="gas"] .order-only, body[data-mode="gas"] .tasks-only,
+body[data-mode="lieferung"] .order-only, body[data-mode="lieferung"] .tasks-only { display: none !important; }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -568,29 +588,37 @@ dialog p { margin: 0 0 10px; }
   z-index: 6;
   display: flex;
   justify-content: center;
-  gap: 8px;
-  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  gap: 4px;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   background: var(--card);
   box-shadow: 0 -8px 24px -14px rgb(0 0 0 / 0.4);
 }
+/* Vier Bereiche: Symbol oben, Name darunter (lange Namen dürfen umbrechen) */
 .mode-nav button {
-  flex: 1;
-  max-width: 260px;
-  min-height: 54px;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 200px;
+  min-height: 58px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 2px;
+  padding: 4px 2px;
   border: 0;
   border-radius: 16px;
   background: transparent;
   color: var(--muted);
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  hyphens: manual;
   transition: background 0.2s, color 0.2s;
 }
 .mode-nav button[aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); }
-.mode-nav .badge { margin-left: 0; background: var(--accent); color: var(--on-accent); }
+.mode-nav .badge { position: absolute; top: 2px; left: calc(50% + 8px); margin-left: 0; background: var(--accent); color: var(--on-accent); }
 
 /* ---------- Aufgaben: Wochenleiste ---------- */
 
@@ -907,3 +935,30 @@ details.gas-abzug summary { color: var(--muted); font-size: 15px; font-weight: 7
 .pr-preis.hoch { color: var(--danger); }
 .pr-preis.runter { color: var(--ok); }
 .pr-row.done { opacity: 0.7; }
+.ls-zettel li span small { display: block; font-size: 13px; color: var(--danger); }
+.ls-zettel li.warn > span { color: var(--text); }
+
+/* ---------- Lieferkontrolle ---------- */
+.lk-stapel, .lk-lf { margin-bottom: 14px; padding: 12px 14px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+.lk-stapel h3 { margin: 0 0 8px; }
+.lk-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.lk-fotos li { position: relative; display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.lk-fotos img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; background: var(--bg); }
+.lk-fotos li.fehler img { outline: 3px solid var(--danger); }
+.lk-fotos li.fehler span { color: var(--danger); }
+.lk-weg { position: absolute; top: 4px; right: 4px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 16px; }
+.lk-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.lk-btns .btn { display: flex; align-items: center; justify-content: center; text-align: center; }
+.lk-btns .btn.disabled, .lk-stapel .btn[disabled] { opacity: 0.5; pointer-events: none; }
+.lk-titel { margin: 18px 4px 8px; }
+.lk-lf.warn { box-shadow: var(--shadow), inset 4px 0 0 #f59f00; }
+.lk-kopf { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; }
+.lk-kopf small { display: block; font-size: 13px; color: var(--muted); }
+.lk-menge { flex: none; font-size: 24px; font-weight: 800; }
+.lk-menge small { margin-left: 4px; font-size: 18px; }
+.lk-summe { margin: 12px 0 4px; font-size: 16px; }
+.lk-summe b { font-size: 20px; }
+.lk-ok, .lk-warn { display: block; font-size: 14px; font-weight: 700; }
+.lk-ok { color: var(--ok); }
+.lk-warn { color: #e67700; }
+.lk-del { margin-top: 12px; color: var(--danger); }

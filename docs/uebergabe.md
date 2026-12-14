@@ -1,5 +1,32 @@
 # Übergabe-Protokoll
 
+## 14.12.2026 · Claude Code (Auftrag TASK-20261214-001)
+
+**Erledigt (Branch `claude/task-20261214-001`, noch nicht live, Version 3.12, `CACHE` bestellapp-23):**
+- Neuer Bereich **„Lieferkontrolle“** unten in der Leiste (4. Knopf, lila). Funktioniert ohne Bestellliste.
+  Foto-Stapel: Kamera mehrfach nacheinander („Nächstes Foto“), Galerie mit Mehrfachauswahl, Vorschau, ✕ je Foto,
+  „Alle n Fotos auswerten“, „Fotos verwerfen“. Gespeichert in `state.lieferungen` (neu, über `normalizeLieferungen()`,
+  in Sicherung, Laden und Wiederherstellungspunkten; ältere Sicherungen ohne das Feld lassen die jetzigen stehen).
+- Zuordnung nach Auftragsnummer, Behälter zählen nie doppelt (gleiche Nummer bzw. gleicher Inhalt), widersprüchliche
+  Behälteranzahl/Doppelte werden gemeldet. Abgleich mit einer gespeicherten Bestellung optional per Auswahl.
+- OCR robuster: Beträge mit Tausenderpunkt (`2.593,00` fiel vorher durch, `lsCent` rechnete falsch), gedruckte Menge
+  je Zeile wird mitgelesen und gegen Gesamt ÷ Einzel geprüft, Menge der Summenzeile nach Lage im Bild (nicht nur in
+  derselben Tesseract-Zeile). Widersprüche → Menge bleibt leer (zum Abschreiben), Zettel mit ⚠; im Abgleich gelten
+  Treffer von nicht bestätigten Zetteln als „bitte nachzählen“. Neue optionale Zettelfelder `summeMenge`, `summeCent`,
+  `hinweise`, Zeile `hinweis`; alte Zettel bleiben unverändert und gelten als „ohne Summenprüfung“.
+- Unten in der Leiste jetzt Symbol über Text (vier Knöpfe passen sonst nicht).
+- Rund 30 neue Checks in `tests/test.html`: nachgebaute Belege mit den Eckdaten der zwei Beispiele (A: 20 Pos., 31,
+  2.593,00 €; B: 6 Pos., 47, 444,65 €; zusammen 78; Auftragsnummer erfunden), fehlende/verschobene Summenzeile,
+  Abweichung Positionen ↔ Summe, fehlende Position, doppelter Behälter, verlesene Beträge, alte Daten, Oberfläche.
+
+**Offen / am PC zu prüfen:**
+- ⚠ `tests\run-test.ps1` wurde NICHT ausgeführt (für unbeaufsichtigte Aufträge nicht freigegeben, auch kein Node).
+  Der Code ist nur von Hand geprüft. Vor dem Mergen laufen lassen, muss „ALLES OK“ melden.
+- Die echten Beispielfotos lagen nicht vor: die Tests bilden nur die Eckdaten nach, eine echte Bild-Erkennung wurde
+  nicht geprüft. Fotos lokal in `tests/privat/` legen und mit `tests/zettel-probe.html` ansehen (nicht ins Repo).
+- Screenshots (`tests\screenshots.ps1`) noch nicht gemacht; Leiste mit vier Knöpfen auf dem Handy ansehen.
+- Kevin entscheiden: Soll „📦 Lieferung prüfen“ an früheren Bestellungen später ganz in die Lieferkontrolle wandern?
+
 ## 11.12.2026 (Nachtrag) · Claude Code
 
 **Erledigt:** Branch-Präfix für ChatGPT in `AGENTS.md` von `chatgpt/` auf `gpt/` umgestellt (Kevins Entscheidung vom
