@@ -966,6 +966,146 @@ async function reset() {
       click('#histDlg [value=close]'); await wait(100);
     }
 
+    // ---------- Produktbilder bleiben dauerhaft erhalten (Auftrag TASK-20261215-001) ----------
+    step('Produktbilder dauerhaft erhalten');
+    {
+      const ev = n => w().eval(n); // auch const/let der App (z. B. putPhoto, storageInfo)
+      const P = (id, name, photo) => ({ id, kind: 'product', name, photo, soll: null, sup: { lekkerland: true, tabacon: false }, count: { lekkerland: id === 'fx' ? 2 : 0, tabacon: 0 } });
+      const bild = async farbe => {
+        const c = d().createElement('canvas'); c.width = 8; c.height = 8;
+        const g = c.getContext('2d'); g.fillStyle = farbe; g.fillRect(0, 0, 8, 8);
+        return new Promise(r => c.toBlob(r, 'image/png'));
+      };
+      const fotos = () => ev('loadAllPhotos')();
+      const hatImg = id => !!q(`[data-id="${id}"] .thumb img`);
+      const daten = s => JSON.stringify(['route', 'orders', 'tasks', 'gas', 'history', 'waren'].map(k => s[k]));
+      const setzen = s => w().localStorage.setItem('bestellapp', typeof s === 'string' ? s : JSON.stringify(s));
+      const neustart = async () => { await load(); await wait(300); };
+
+      const basis = stored();
+      basis.route = [{ id: 'fs', kind: 'section', name: 'Fotos', emoji: '' }, P('fx', 'Foto X', true), P('fy', 'Foto Y', true), P('fz', 'Foto Z', false)];
+      basis.orders.lekkerland = { started: null, done: {}, na: {}, temp: [] };
+      basis.ui = { ...basis.ui, supplier: 'lekkerland', view: 'count' };
+      setzen(basis);
+      await ev('putPhoto')('fx', await bild('#c00'));
+      await ev('putPhoto')('fy', await bild('#0c0'));
+      await neustart();
+      check(hatImg('fx') && hatImg('fy') && !hatImg('fz'), 'Fotos werden beim Start über die Produkt-ID angezeigt');
+      const vorher = stored();
+      const waisen = ev('storageInfo').orphans; // Fotos aus früheren Testschritten ohne Produkt
+
+      // Mehrfacher Neustart
+      await neustart(); await neustart();
+      let f = await fotos();
+      check(f.has('fx') && f.has('fy') && hatImg('fx') && hatImg('fy') && daten(stored()) === daten(vorher), 'Zwei Neustarts: Fotos und alle übrigen Daten unverändert');
+
+      // Produktliste beim Start vorübergehend unvollständig (bis 3.11 wurde das Foto dabei gelöscht)
+      setzen({ ...vorher, route: vorher.route.filter(e => e.id !== 'fx') });
+      await neustart();
+      f = await fotos();
+      check(f.has('fx') && ev('storageInfo').orphans === waisen + 1, 'Produkt fehlt beim Start: sein Foto wird nicht gelöscht, sondern aufgehoben');
+      setzen(vorher);
+      await neustart();
+      check(hatImg('fx') && route().find(e => e.id === 'fx').photo, 'Produkt wieder da: Foto erscheint ohne neues Hochladen');
+
+      // Produktliste gar nicht lesbar
+      setzen('{kaputt');
+      await neustart();
+      f = await fotos();
+      check(f.has('fx') && f.has('fy') && w().localStorage.getItem('bestellapp-defekt') === '{kaputt',
+        'Unlesbare Produktliste beim Start: Fotos bleiben, der alte Stand wird als „bestellapp-defekt“ aufgehoben');
+      w().localStorage.removeItem('bestellapp-defekt');
+      setzen(vorher);
+      await neustart();
+      check(hatImg('fx') && hatImg('fy'), 'Danach mit lesbarem Stand: alle Fotos wieder da');
+
+      // Markierung „hat Foto“ verloren (z. B. von einer älteren zweiten Instanz überschrieben)
+      const ohneMarke = JSON.parse(JSON.stringify(vorher));
+      ohneMarke.route.find(e => e.id === 'fy').photo = false;
+      setzen(ohneMarke);
+      await neustart();
+      check(route().find(e => e.id === 'fy').photo === true && hatImg('fy') && daten(stored()) === daten(vorher),
+        'Fehlende Markierung „hat Foto“ wird beim Start nachgetragen, sonst ändert sich nichts');
+
+      // Zweite offene Workie (App + Browser-Tab) legt ein Produkt mit Foto an
+      const neuer = JSON.parse(JSON.stringify(vorher));
+      neuer.route.push(P('fn', 'Foto Neu', true));
+      await ev('putPhoto')('fn', await bild('#00c'));
+      setzen(neuer); // so hat es die andere Instanz gespeichert
+      w().dispatchEvent(new (w().StorageEvent)('storage', { key: 'bestellapp', newValue: JSON.stringify(neuer) }));
+      await wait(300);
+      ev('save')(); // diese Instanz speichert danach (früher: ihr alter Stand überschrieb das neue Produkt)
+      check(route().some(e => e.id === 'fn' && e.photo) && hatImg('fn') && route().find(e => e.id === 'fx').count.lekkerland === 2,
+        'Stand einer zweiten offenen Workie wird übernommen statt überschrieben');
+
+      // Normale Produktänderungen: Verschieben und Umbenennen
+      click('[data-act=toggle-edit]');
+      click('[data-id="fn"] [data-act=up]');
+      click('[data-id="fx"] [data-act=open]');
+      q('#pName').value = 'Foto X umbenannt';
+      await saveDlg();
+      click('[data-act=toggle-edit]');
+      await neustart();
+      f = await fotos();
+      const fxNeu = route().find(e => e.id === 'fx');
+      check(fxNeu.name === 'Foto X umbenannt' && fxNeu.photo && fxNeu.count.lekkerland === 2 && f.has('fx') && hatImg('fx') && hatImg('fn')
+        && route().findIndex(e => e.id === 'fn') < route().findIndex(e => e.id === 'fz'), 'Umbenennen und Verschieben: Fotos bleiben beim richtigen Produkt');
+
+      // Sicherung speichern und laden
+      const W = w();
+      let exported = null;
+      const origUrl = W.URL.createObjectURL;
+      W.URL.createObjectURL = b => { if (b && b.type === 'application/json') exported = b; return origUrl.call(W.URL, b); };
+      click('#menuBtn'); await wait(200);
+      click('#exportBtn'); await wait(600);
+      W.URL.createObjectURL = origUrl;
+      click('#menuDlg [value=close]'); await wait(100);
+      const sicherung = JSON.parse(await exported.text());
+      check(['fx', 'fy', 'fn'].every(id => sicherung.photos[id]), 'Sicherung enthält die Produktfotos');
+      await ev('putPhoto')('fo', await bild('#999')); // Foto ohne Produkt, gehört nicht zur Sicherung
+      const laden = async data => {
+        const dt = new (w().DataTransfer)(); dt.items.add(new (w().File)([JSON.stringify(data)], 'sicherung.json', { type: 'application/json' }));
+        q('#importInput').files = dt.files;
+        q('#importInput').dispatchEvent(new (w().Event)('change'));
+        await wait(300);
+        await answer(true);
+        await wait(600);
+      };
+      const vorLaden = stored();
+      await laden(sicherung);
+      f = await fotos();
+      check(hatImg('fx') && hatImg('fy') && hatImg('fn') && f.has('fo') && daten(stored()) === daten(vorLaden),
+        'Sicherung laden: Fotos richtig zugeordnet, übrige Fotos werden nicht mehr gelöscht, Daten gleich');
+      // Alte Sicherung ohne Fotos: vorhandene Fotos bleiben sichtbar
+      const ohneFotos = { ...sicherung };
+      delete ohneFotos.photos;
+      await laden(ohneFotos);
+      check(hatImg('fx') && hatImg('fy') && hatImg('fn'), 'Sicherung ohne Fotos laden: vorhandene Fotos bleiben erhalten');
+      await neustart();
+      check(hatImg('fx') && hatImg('fn'), 'Nach Sicherung laden und Neustart: Fotos weiter da');
+
+      // Dauerhaftes Speichern: Anfrage und tatsächlicher Status
+      const p = await ev('checkPersistence')();
+      click('#menuBtn'); await wait(200);
+      const txt = q('#storageInfo').textContent;
+      check((p === true && txt.includes('dauerhaft')) || (p === false && txt.includes('nicht erlaubt')) || (p === null && txt.includes('nicht bestätigen')),
+        `Dauerhaftes Speichern wird abgefragt und im Sicherungsfenster angezeigt (Browser: ${p})`);
+      click('#menuDlg [value=close]'); await wait(100);
+
+      // Verbindung zur Datenbank vom Browser geschlossen: wird neu geöffnet
+      (await ev('db')()).close();
+      f = await fotos();
+      check(f.has('fx'), 'Geschlossene Verbindung zum Foto-Speicher wird von selbst neu geöffnet');
+
+      // Bewusst gelöschtes Produkt: nur dessen Foto geht weg
+      click('[data-act=toggle-edit]');
+      click('[data-id="fn"] [data-act=delete]');
+      await answer(true); await wait(300);
+      f = await fotos();
+      check(!f.has('fn') && f.has('fx') && f.has('fy'), 'Produkt löschen entfernt nur sein eigenes Foto');
+      click('[data-act=toggle-edit]');
+    }
+
     // ---------- Offline-Speicher ----------
     const cacheName = (await w().caches.keys()).find(k => k.startsWith('bestellapp'));
     const cachedApp = cacheName && await (await (await w().caches.open(cacheName)).match('app.js')).text();

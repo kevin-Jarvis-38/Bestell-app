@@ -77,6 +77,15 @@ Eine Web-App (PWA): `index.html`, `app.js`, `style.css`. `sw.js` hält die Datei
 Laufweg und Listen liegen im `localStorage`, Fotos und Wiederherstellungspunkte in der IndexedDB des Handys. Es gibt keinen Server und kein Konto,
 die Daten verlassen das Handy nur über eine selbst gespeicherte Sicherung.
 
+**Produktfotos** (IndexedDB `bestellapp-fotos`, Schlüssel = Produkt-ID) werden seit Version 3.12 nie mehr automatisch
+gelöscht, nur wenn Foto oder Produkt von Hand gelöscht wird. Fehlt ein Produkt beim Start, bleibt sein Foto liegen und
+erscheint wieder, sobald das Produkt zurück ist. Fehlt bei einem Produkt die Markierung „hat Foto“, obwohl ein Foto da
+ist, wird sie beim Start nachgetragen. „Sicherung laden“ und „Zurückholen“ schreiben die Fotos der Sicherung in einem
+Schritt und lassen alle anderen Fotos liegen. Ist Workie zweimal offen (App und Browser-Tab), übernimmt jede Instanz
+sofort, was die andere gespeichert hat. Das Sicherungsfenster zeigt, ob der Browser dauerhaftes Speichern erlaubt
+(`navigator.storage.persist()`), wie viele Produkte ihr Foto verloren haben und wie viele Fotos gerade zu keinem
+Produkt gehören. Ein unlesbarer Stand im `localStorage` wird vor dem Überschreiben unter `bestellapp-defekt` aufgehoben.
+
 Version 1 hatte zwei getrennte Listen. Beim ersten Start von Version 2 werden sie automatisch zu einem Laufweg
 zusammengeführt; der alte Stand bleibt unter `bestellapp-v1` im `localStorage` erhalten. Alte Sicherungen lassen
 sich weiterhin laden.

@@ -1,5 +1,62 @@
 # Übergabe-Protokoll
 
+## 15.12.2026 · Claude Code (Auftrag TASK-20261215-001) · Produktbilder bleiben erhalten
+
+**Erledigt (Branch `claude/task-20261215-001`, noch nicht live, Version 3.12, `CACHE` bestellapp-23):**
+
+Ursache (Codepfad in Version 3.11, `app.js`):
+- `init()` hat beim Start jedes Foto in der IndexedDB **gelöscht**, dessen Produkt-ID gerade nicht in `state.route`
+  stand („Foto eines gelöschten Produkts“). War die Produktliste beim Start einmal unvollständig, war das Foto für
+  immer weg. Ein Produkt wird aber schon von selbst mit seinem Foto gelöscht (`deleteEntry`), die Bereinigung war
+  also unnötig.
+- Wie die Liste unvollständig wird, reproduzierbar: Workie ist **zweimal offen** (installierte App und Browser-Tab bzw.
+  ein alter Tab). Jede Instanz hält ihren eigenen Stand im Speicher und schreibt ihn bei jedem `save()` komplett
+  zurück, schon beim Scrollen. Szenario: In Instanz B bekommt ein Produkt ein Foto (oder ein neues Produkt mit Foto
+  wird angelegt) → in Instanz A wird gescrollt → A überschreibt den Stand mit `photo: false` bzw. ohne das neue
+  Produkt. Folge: Das Foto ist zwar in der IndexedDB, wird aber nicht angezeigt (`thumb()` verlangt `p.photo`), und
+  „Nur Produktbilder wiederherstellen“ hält es nicht für fehlend. Beim neuen Produkt löscht der nächste Start das
+  Foto. Beides sieht für Kevin aus wie „Foto weg, neu hochladen“.
+- Weitere Verlustwege: Ein unlesbarer Stand im `localStorage` ergab eine leere Liste → alle Fotos gelöscht, und der
+  Stand wurde gleich überschrieben. `replaceAll()` (Sicherung laden, Zurückholen) hat erst alle Fotos gelöscht und
+  dann einzeln neu geschrieben: Brach das ab, oder fehlte ein Produkt in der Sicherung, waren Fotos weg.
+- `navigator.storage.persist()` wurde aufgerufen, das Ergebnis aber nie geprüft. Ohne Erlaubnis darf der Browser
+  bei Platzmangel den Speicher leeren. Ob das auf Kevins Handy passiert ist, lässt sich ohne das Handy nicht sagen.
+- Welcher Weg auf Kevins Handy tatsächlich zugeschlagen hat, kann ich ohne das Handy nicht feststellen. Am besten
+  passt der Weg „zweimal offen“ zu „Produkt noch da, Foto weg“.
+
+Behoben:
+- Beim Start wird nichts mehr gelöscht (`attachPhotos()`): Fotos ohne Produkt bleiben liegen, eine fehlende
+  Markierung „hat Foto“ wird nachgetragen, wenn das Foto da ist.
+- Ereignis `storage`: Jede Instanz übernimmt sofort den Stand, den eine andere gespeichert hat (eigene Ansicht bleibt).
+- `replaceAll()` schreibt die Fotos der Sicherung in **einer** Transaktion und löscht keine anderen mehr (nur das
+  Gaszähler-Foto des alten Stands). Sicherung laden nimmt nur eingebettete `data:`-Bilder an.
+- Wiederherstellungspunkte nehmen die Fotos aller Produkte auf, auch wenn die Markierung fehlt.
+- IndexedDB: fehlgeschlagenes Öffnen wird beim nächsten Zugriff wiederholt, eine vom Browser geschlossene Verbindung
+  wird neu geöffnet (`openTx`), `onversionchange` schließt sauber, Abbrüche werden als Fehler gemeldet.
+- Dauerhaftes Speichern: `persisted()` prüfen, sonst `persist()` anfragen. Das Ergebnis steht im Sicherungsfenster,
+  dazu ein Hinweis bei Ladefehlern, bei Produkten ohne gespeichertes Foto und bei Fotos ohne Produkt.
+- Unlesbarer Stand wird vor dem Überschreiben unter `bestellapp-defekt` aufgehoben.
+- Bearbeiten eines Produkts, das inzwischen gelöscht wurde, legt es mit derselben ID neu an. Vorher hätte
+  `splice(-1)` das letzte Element des Laufwegs entfernt.
+- 16 neue Checks in `tests/test.html`, Abschnitt „Produktbilder dauerhaft erhalten“: zwei Neustarts, Produkt fehlt beim
+  Start, unlesbarer Stand, fehlende Markierung, zweite Instanz, Umbenennen und Verschieben, Sicherung speichern und
+  laden, alte Sicherung ohne Fotos, Persistenz-Anzeige, geschlossene DB-Verbindung, Produkt löschen.
+
+**Tests:** **Nicht ausgeführt.** `tests\run-test.ps1` ist für unbeaufsichtigte Aufträge nicht freigegeben, und auch
+`node --check` wurde abgelehnt. Die Änderungen sind nur durch sorgfältiges Lesen geprüft.
+
+**Offen / am PC zu prüfen:**
+- `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden. Besonders auf die neuen Checks und auf die älteren
+  Sicherungs-, Wiederherstellungs- und Nur-Bilder-Checks achten.
+- Auf dem Handy im Sicherungsfenster nachsehen, ob „dauerhaft gespeichert“ angezeigt wird. Wenn nicht: Workie
+  über „Zum Startbildschirm hinzufügen“ installieren.
+- Workie nach Möglichkeit nur an **einer** Stelle offen haben. Mit der Änderung ist das zwar abgesichert, aber
+  ungetestet auf dem Handy.
+- Fotos, die schon gelöscht sind, bringt das nicht zurück. Dafür gibt es „Nur Produktbilder wiederherstellen“ mit
+  einer älteren Sicherung.
+- ⚠ Der offene Branch `claude/task-20261214-001` nutzt ebenfalls Version 3.12 / `bestellapp-23` und ändert `app.js`.
+  Wer zuletzt gemergt wird, muss `VERSION` und `CACHE` noch einmal erhöhen und Konflikte auflösen.
+
 ## 11.12.2026 (Nachtrag) · Claude Code
 
 **Erledigt:** Branch-Präfix für ChatGPT in `AGENTS.md` von `chatgpt/` auf `gpt/` umgestellt (Kevins Entscheidung vom
