@@ -1,5 +1,18 @@
 # Übergabe-Protokoll
 
+## 16.12.2026 · Claude Code (Auftrag TASK-20261215-001) · Fortsetzung nach Kevins Antwort „A“
+
+**Erledigt:** Nach Kevins Antwort auf die Rückfrage APR-20261215-001 erneut versucht, `tests\run-test.ps1` auszuführen.
+Der Aufruf wurde vom Auftragsmanager wieder **abgelehnt** (PowerShell und Bash gesperrt). Die Sperre wurde nicht
+umgangen. Den Code von gestern (Commit 0de198f) habe ich noch einmal durchgelesen und keinen Fehler gefunden. Am
+App-Code hat sich nichts geändert.
+
+**Tests:** weiterhin **nicht ausgeführt**.
+
+**Offen / am PC zu prüfen:** wie im Eintrag vom 15.12.: `tests\run-test.ps1` von Hand laufen lassen (muss
+„ALLES OK“ melden), erst danach mergen. Damit unbeaufsichtigte Aufträge testen können, muss der Testbefehl in den
+Freigaben des Auftragsmanagers erlaubt werden.
+
 ## 15.12.2026 · Claude Code (Auftrag TASK-20261215-001) · Produktbilder bleiben erhalten
 
 **Erledigt (Branch `claude/task-20261215-001`, noch nicht live, Version 3.12, `CACHE` bestellapp-23):**
