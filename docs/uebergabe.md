@@ -1,6 +1,6 @@
 # Übergabe-Protokoll
 
-## 16.12.2026 · Claude Code (Auftrag TASK-20261215-003)
+## 16.12.2026 · Claude Code (Auftrag TASK-20261215-003) · erledigt: Sortierung + Tests ergänzt · offen: Testlauf
 
 **Erledigt (Branch `claude/task-20261215-003`, basiert auf `main`, noch nicht live, Version 3.14, `CACHE` bestellapp-25):**
 - Bestellliste durchgehend alphabetisch: Die Liste war schon vorher je Lieferanten-Reiter nach Namen sortiert
@@ -25,6 +25,11 @@ Nachtrag 16.12.2026 (Fortsetzung nach Kevins Freigabe APR-20261216-002): Kevin h
 Agent-Umgebung hat `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` aber weiterhin abgelehnt (PowerShell-
 und Bash-Werkzeug „don't ask mode“). Tests deshalb weiter NICHT gelaufen, kein PR bis zum grünen Testlauf.
 Entscheidung Kevin: Bestelllisten bleiben je Lieferant getrennt, keine gemeinsame Liste.
+Nachtrag 2, 16.12.2026 (Fortsetzung nach APR-20261216-003, Freigabe laut Kevin in `config.json` eingetragen): Der
+Befehl `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` wurde trotzdem wieder abgelehnt („don't ask
+mode“), genauso über das Bash-Werkzeug. `git status` lief dagegen. Die Freigabe kommt also in der Agent-Sitzung nicht
+an (Schreibweise des Eintrags oder Konfiguration nicht neu geladen?). Tests weiter NICHT gelaufen. Code-Diff erneut
+von Hand durchgesehen, keinen Fehler gefunden. Kein PR bis zum grünen Testlauf.
 
 **Offen / am PC zu prüfen:**
 - `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden (auch die neuen Checks).
