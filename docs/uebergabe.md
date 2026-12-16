@@ -30,6 +30,11 @@ Befehl `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` wurde trotz
 mode“), genauso über das Bash-Werkzeug. `git status` lief dagegen. Die Freigabe kommt also in der Agent-Sitzung nicht
 an (Schreibweise des Eintrags oder Konfiguration nicht neu geladen?). Tests weiter NICHT gelaufen. Code-Diff erneut
 von Hand durchgesehen, keinen Fehler gefunden. Kein PR bis zum grünen Testlauf.
+Nachtrag 3, 16.12.2026 (Fortsetzung nach APR-20261216-004, Antwort „A“): Testbefehl erneut versucht, über das
+PowerShell-Werkzeug (`tests\run-test.ps1`) und das Bash-Werkzeug (`tests\\run-test.ps1` und `tests/run-test.ps1`).
+Alle drei abgelehnt („don't ask mode“), `git status` lief. Tests weiter NICHT gelaufen, Code unverändert.
+Vorschlag: Kevin lässt den Test einmal von Hand laufen, oder die Freigabe wird im Auftragsmanager für das
+PowerShell-Werkzeug genau so eingetragen, wie der Befehl aufgerufen wird.
 
 **Offen / am PC zu prüfen:**
 - `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden (auch die neuen Checks).
