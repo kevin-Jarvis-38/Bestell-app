@@ -1,5 +1,42 @@
 # Übergabe-Protokoll
 
+## 16.12.2026 · Claude Code (Auftrag TASK-20261215-002)
+
+**Erledigt (Branch `claude/task-20261215-002`, noch nicht live, Version 3.13, `CACHE` bestellapp-24):**
+- Suchfeld in „Durchgehen“ ist jetzt sticky: es bleibt beim Scrollen direkt unter der Kopfzeile stehen (mit
+  Hintergrund, damit die Zeilen darunter es nicht verdecken). Abschnitts-Sprungknöpfe, Markierung des aktuellen
+  Abschnitts und die Blase der Scroll-Leiste rechnen die Höhe des Suchfelds mit (`stickyBottom()`, `--search-h`).
+- Beim ersten Buchstaben merkt sich Workie den obersten sichtbaren Eintrag unter dem Suchfeld (Produkt- bzw.
+  Abschnitts-ID + Abstand zum Bildschirmrand, dazu der Pixelwert als Rückfall). Wird die Suche ganz geleert (Löschen,
+  ×, oder nur noch Leerzeichen), steht genau dieser Eintrag wieder an derselben Stelle. Suchbegriff ändern, gleichen
+  Begriff erneut tippen, in den Treffern scrollen oder zählen verliert die Stelle nicht.
+- Während der Suche bleibt das Suchfeld an seinem Platz, die Treffer beginnen direkt darunter (die Liste bekommt
+  dafür eine Mindesthöhe, damit bei wenigen Treffern nichts springt).
+- Keine zweite Scroll-Logik: die bestehende Speicherung `state.ui.scroll` wird weiter benutzt. Während einer Suche
+  speichert sie die Stelle von vor der Suche (nicht die in der kurzen Trefferliste). Wechsel von Lieferant, Ansicht
+  oder Bereich beendet die Suche ohne Rücksprung (`resetSearch()`), gespeichert bleibt die alte Stelle.
+- Laufweg, Reihenfolge, Zähler, Häkchen und Bestelllisten werden nicht angefasst; keine neuen gespeicherten Felder
+  (die gemerkte Stelle liegt nur im Arbeitsspeicher), alte Sicherungen bleiben ladbar.
+- 27 neue Checks in `tests/test.html` (Abschnitt „Suche in langer Liste“ nach der Scroll-Leiste): sticky und
+  antippbar, richtige Treffer, Suchfeld springt nicht, gleicher/geänderter Suchbegriff, Scrollen in Treffern,
+  Leeren per Löschen, × und Leerzeichen, dreimal suchen/leeren, neue Stelle wird neu gemerkt, Zählen in der Suche,
+  Laufweg/Bestellung unverändert, Sprungknopf unter dem Suchfeld, Ansichtswechsel während der Suche.
+
+**Tests – ehrlich:** `tests\run-test.ps1` wurde NICHT ausgeführt (für unbeaufsichtigte Aufträge gesperrt, Aufruf
+wurde verweigert). Auch eine Syntaxprüfung mit `node --check` war nicht erlaubt. Die neuen Checks sind also noch nie
+gelaufen; Code und Tests wurden nur durch Lesen geprüft.
+
+**Offen / am PC zu prüfen:**
+- `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden. Schlägt ein neuer Check knapp fehl (Pixel-Toleranz),
+  bitte Meldung ansehen – die Prüfungen erlauben 1–2 px Abweichung.
+- Auf dem Handy mit offener Bildschirmtastatur ausprobieren (im Testbrowser nicht nachstellbar): Suchfeld soll
+  stehen bleiben, nichts verdecken. Bekannt: Weil die Sprungknöpfe während der Suche ausgeblendet werden (wie bisher),
+  rutscht das stehende Suchfeld beim ersten Buchstaben um deren Höhe nach oben.
+- `VERSION`/`CACHE` bewusst auf 3.13 / bestellapp-24 gesetzt, weil der noch offene Auftrag TASK-20261215-001
+  (Branch `claude/task-20261215-001`, nicht auf `main`) schon 3.12 / bestellapp-23 belegt. Beim Mergen beider
+  Branches gibt es an diesen Zeilen, in `tests/test.html` und hier in der Übergabe Konflikte; die jeweils höhere
+  Nummer behalten. Dieser Branch baut auf `main` (131f983) auf, `git fetch` war nicht erlaubt.
+
 ## 11.12.2026 (Nachtrag) · Claude Code
 
 **Erledigt:** Branch-Präfix für ChatGPT in `AGENTS.md` von `chatgpt/` auf `gpt/` umgestellt (Kevins Entscheidung vom

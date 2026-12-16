@@ -287,7 +287,7 @@ main.enter { animation: fadeUp 0.25s ease-out; }
 .sec .emoji { font-size: 20px; letter-spacing: 0; }
 .sec::after { content: ""; flex: 1; height: 2px; border-radius: 1px; background: var(--accent); opacity: 0.25; }
 .list > .sec:first-child { margin-top: 2px; }
-.sec, .row.section { scroll-margin-top: calc(var(--head, 140px) + 10px); }
+.sec, .row.section { scroll-margin-top: calc(var(--head, 140px) + var(--search-h, 0px) + 10px); }
 
 /* Bearbeiten */
 .row.edit { gap: 6px; }
@@ -319,8 +319,17 @@ main.enter { animation: fadeUp 0.25s ease-out; }
 }
 .add-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
-/* Suche */
-.search { position: relative; margin: 0 0 12px; }
+/* Suche: bleibt beim Scrollen unter der Kopfzeile stehen (Hintergrund verdeckt die Zeilen darunter) */
+.search {
+  position: sticky;
+  top: var(--head, 140px);
+  z-index: 4;
+  margin: 0 -12px 4px;
+  padding: 6px 12px 8px;
+  background: var(--bg);
+}
+/* Bei wenigen Treffern genug Platz, damit das Suchfeld oben stehen bleibt und nichts springt */
+.list.searching { min-height: calc(100vh - var(--head, 140px)); }
 .search input {
   width: 100%;
   padding: 13px 46px 13px 16px;
@@ -334,8 +343,8 @@ main.enter { animation: fadeUp 0.25s ease-out; }
 .search input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .search .clear {
   position: absolute;
-  top: 50%;
-  right: 4px;
+  top: calc(50% - 1px); /* Mitte des Eingabefelds (oben 6 px, unten 8 px Rand) */
+  right: 16px;
   width: 40px;
   height: 40px;
   transform: translateY(-50%);
