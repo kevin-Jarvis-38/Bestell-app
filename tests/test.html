@@ -966,6 +966,81 @@ async function reset() {
       click('#histDlg [value=close]'); await wait(100);
     }
 
+    // ---------- Bestellliste durchgehend alphabetisch (ähnliche Namen, mehrere Lieferanten) ----------
+    step('Bestellliste alphabetisch');
+    {
+      await reset();
+      const P = (id, name, lek, tab) => ({ id, kind: 'product', name, photo: false, soll: null,
+        sup: { lekkerland: lek > 0, tabacon: tab > 0 }, count: { lekkerland: lek, tabacon: tab } });
+      // Laufweg absichtlich durcheinander, mit Abschnitten dazwischen
+      const sortRoute = [
+        { id: 's1', kind: 'section', name: 'Kasse', emoji: '' },
+        P('p1', 'LM Rot 20er', 0, 2), P('p3', 'LM Blau', 1, 3), P('p2', 'L&M Rot Long', 0, 1),
+        P('p12', 'Oliven', 1, 0), P('p14', 'Zigaretten 2', 0, 1),
+        { id: 's2', kind: 'section', name: 'Regal', emoji: '' },
+        P('p4', 'L.M. Rot 100', 0, 1), P('p6', '🚬 LM Blau Long', 0, 1), P('p11', 'Öl', 1, 0), P('p5', 'LM-Rot XL', 0, 4),
+        P('p10', 'Apfelsaft', 1, 1), P('p7', 'LM  Rot', 0, 2), P('p13', 'Zigaretten 10', 0, 1), P('p9', 'apfelmus', 2, 0),
+        P('p15', 'lm rot', 0, 1), P('p8', 'Äpfel', 1, 0), P('p16', 'LM Blau Nicht Bestellt', 0, 0),
+      ];
+      const sortState = route => ({
+        v: 3, route,
+        orders: { tabacon: { started: 1, done: { p3: 3 }, na: { p13: true }, temp: [{ id: 't1', name: 'LM Blau Sonderposten', count: { tabacon: 1 } }] },
+          lekkerland: { started: 1, done: { p10: 1 }, na: {}, temp: [] } },
+        history: [{ id: 'h-sort', sup: 'tabacon', at: Date.UTC(2026, 11, 1, 9), items: [{ id: 'p5', name: 'LM-Rot XL', qty: 2 }, { id: 'p3', name: 'LM Blau', qty: 1 }] }],
+        ui: { supplier: 'tabacon', view: 'order', lastBackup: Date.now() },
+      });
+      w().localStorage.setItem('bestellapp', JSON.stringify(sortState(sortRoute)));
+      await load();
+      // Ausgangsstand so, wie die App ihn einliest (normalize ergänzt nur Standardfelder)
+      const before = w().normalize(JSON.parse(JSON.stringify(sortState(sortRoute))));
+      const ids = () => qa('.orow').map(b => b.dataset.id);
+      const sn = w().eval('sortName');
+      const keys = () => ids().map(id => sn((before.route.find(e => e.id === id) || before.orders.tabacon.temp.find(t => t.id === id)).name).toLowerCase());
+      check(JSON.stringify(keys()) === JSON.stringify(['apfelsaft', 'lm blau', 'lm blau long', 'lm blau sonderposten', 'lm rot', 'lm rot',
+        'lm rot 20er', 'lm rot 100', 'lm rot long', 'lm rot xl', 'zigaretten 2', 'zigaretten 10']), 'Tabacon: eine durchgehende alphabetische Liste (L&M, L.M., LM-Rot, Emoji, Leerzeichen, Zahlen) – ' + keys().join(' | '));
+      const lastBlau = Math.max(...keys().map((k, i) => (k.startsWith('lm blau') ? i : -1)));
+      const firstRot = keys().findIndex(k => k.startsWith('lm rot'));
+      check(lastBlau >= 0 && firstRot > lastBlau, 'Kein „LM Blau“ zwischen den „LM Rot“-Einträgen');
+      check(ids().includes('t1') && !ids().includes('p16') && !ids().includes('p8'), 'Temporäres Produkt einsortiert, ohne Menge bzw. anderer Lieferant nicht in der Liste');
+      const tabOrder = ids().join(',');
+      let shared = null;
+      w().navigator.share = async data => { shared = data; };
+      click('[data-act=share]'); await wait(100);
+      const sharedNames = shared ? shared.text.split('\n').filter(l => /^\d+× /.test(l)).map(l => l.replace(/^\d+× /, '')) : [];
+      const expectShare = ids().filter(id => id !== 'p13').map(id => (before.route.find(e => e.id === id) || before.orders.tabacon.temp[0]).name);
+      check(JSON.stringify(sharedNames) === JSON.stringify(expectShare), 'Teilen nutzt dieselbe Reihenfolge');
+      click('[data-sup-tab=lekkerland]'); await wait(100);
+      check(ids().join(',') === 'p8,p9,p10,p3,p11,p12', 'Lekkerland: Äpfel, apfelmus, Apfelsaft, LM Blau, Öl, Oliven (Umlaute und Groß-/Kleinschreibung einheitlich) – ' + ids().join(','));
+      const bs = stored();
+      check(JSON.stringify(bs.route) === JSON.stringify(before.route), 'Anzeige ändert den Laufweg nicht (Reihenfolge, IDs, Lieferanten, Mengen)');
+      check(JSON.stringify(bs.orders) === JSON.stringify(before.orders) && JSON.stringify(bs.history) === JSON.stringify(before.history),
+        'Haken, „nicht verfügbar“, temporäre Produkte und Verlauf bleiben unverändert');
+      // Menge ändern, Haken setzen, neu starten: Reihenfolge bleibt
+      click('[data-sup-tab=tabacon]'); click('[data-view-tab=count]'); await wait(100);
+      click('[data-id="p1"] [data-act=plus]'); click('[data-id="p7"] [data-act=minus]');
+      click('[data-view-tab=order]'); await wait(100);
+      check(ids().join(',') === tabOrder, 'Nach Mengenänderung gleiche Reihenfolge');
+      click('.orow[data-id="p5"]'); await wait(100);
+      await load();
+      check(ids().join(',') === tabOrder && q('.orow[data-id="p5"]').classList.contains('done'), 'Nach Abhaken und Neustart gleiche Reihenfolge');
+      const as = stored();
+      check(as.route.length === before.route.length && as.route.map(e => e.id).join() === before.route.map(e => e.id).join()
+        && as.route.find(e => e.id === 'p1').count.tabacon === 3 && as.route.find(e => e.id === 'p7').count.tabacon === 1
+        && as.route.find(e => e.id === 'p3').count.lekkerland === 1 && as.orders.tabacon.done.p3 === 3 && as.orders.tabacon.na.p13
+        && JSON.stringify(as.history) === JSON.stringify(before.history), 'Nichts gelöscht oder zusammengelegt, nur die geänderten Mengen sind anders');
+      // Andere Laufweg-Reihenfolge ergibt dieselbe Bestellliste
+      await reset();
+      w().localStorage.setItem('bestellapp', JSON.stringify(sortState([...sortRoute].reverse())));
+      await load();
+      check(ids().join(',') === tabOrder, 'Umgekehrter Laufweg: dieselbe Reihenfolge der Bestellliste');
+      const byName = w().eval('byName');
+      const pair = [{ id: 'b', name: 'LM Rot' }, { id: 'a', name: 'lm rot' }, { id: 'c', name: 'LM Rot' }];
+      const s1 = [...pair].sort(byName).map(e => e.id).join(), s2 = [...pair].reverse().sort(byName).map(e => e.id).join();
+      check(s1 === s2, 'Gleich klingende Namen stehen immer in derselben Reihenfolge (' + s1 + ')');
+      check(sn('L&M Rot') === 'LM Rot' && sn(' L.M.  Blau ') === 'LM Blau' && sn('LM-Rot​ XL') === 'LM Rot XL' && sn('Cola 0,5 l') === 'Cola 0,5 l'
+        && sn('🚬 Marlboro') === 'Marlboro' && sn(undefined) === '', 'Sortierschlüssel bereinigt Sonderzeichen, lässt Dezimalzahlen stehen');
+    }
+
     // ---------- Offline-Speicher ----------
     const cacheName = (await w().caches.keys()).find(k => k.startsWith('bestellapp'));
     const cachedApp = cacheName && await (await (await w().caches.open(cacheName)).match('app.js')).text();

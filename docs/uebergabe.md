@@ -1,5 +1,36 @@
 # Übergabe-Protokoll
 
+## 16.12.2026 · Claude Code (Auftrag TASK-20261215-003)
+
+**Erledigt (Branch `claude/task-20261215-003`, basiert auf `main`, noch nicht live, Version 3.14, `CACHE` bestellapp-25):**
+- Bestellliste durchgehend alphabetisch: Die Liste war schon vorher je Lieferanten-Reiter nach Namen sortiert
+  (`byName`), aber Satz- und Sonderzeichen zählten mit. Dadurch konnte z. B. „L&M Rot …“ vor „LM Blau“ und
+  „LM-Rot …“ hinter „LM Rot …“ landen, also „LM Blau“ mitten zwischen den Rot-Einträgen.
+- Neu `sortName()` in `app.js`: Verglichen wird ein bereinigter Name (`&`, `+`, Apostrophe, Punkte wie in „L.M.“ und
+  unsichtbare Zeichen fallen weg; Bindestrich, Schrägstrich, Emojis und Mehrfach-Leerzeichen zählen als ein
+  Leerzeichen; Dezimalzahlen wie „0,5“ bleiben). Deutscher Vergleich: Umlaute wie Grundbuchstabe, Groß-/Kleinschreibung
+  egal, Zahlen als Zahl („2“ vor „10“). Bei Gleichstand entscheiden genauer Name und ID, die Reihenfolge ist also immer
+  gleich, egal wie der Laufweg sortiert ist. Gilt überall, wo `byName` benutzt wird: Bestellliste, Teilen, gespeicherte
+  Bestellungen, Produktauswahl beim Lieferschein. Temporäre Produkte werden mit einsortiert (war schon so).
+- Scroll-Leiste der Bestellliste zeigt den Anfangsbuchstaben nach demselben Schlüssel (z. B. „L“ statt Emoji).
+- Keine Datenänderung: Laufweg, IDs, Lieferanten, Mengen, Haken, „nicht verfügbar“ und Verlauf bleiben, wie sie sind.
+  Es wird nur die Anzeige sortiert.
+- Neuer Testblock „Bestellliste durchgehend alphabetisch“ in `tests/test.html` (13 Checks: ähnliche LM-Namen, beide
+  Lieferanten, Umlaute, Groß-/Kleinschreibung, Zahlen, temporäres Produkt, Teilen, Mengenänderung, Haken, Neustart,
+  umgekehrter Laufweg, Daten unverändert).
+
+**Tests:** NICHT ausgeführt. `tests\run-test.ps1` ist für unbeaufsichtigte Aufträge nicht freigegeben, Node/PowerShell
+waren in diesem Lauf ebenfalls gesperrt. Code nur von Hand geprüft.
+
+**Offen / am PC zu prüfen:**
+- `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden (auch die neuen Checks).
+- Bleiben bei Kevins echten Namen noch Ausreißer, bitte die genaue Schreibweise der betroffenen Einträge notieren
+  (z. B. „L & M“ mit Leerzeichen wird als „L M“ sortiert, also vor „LM …“).
+- Die Bestellliste bleibt je Lieferant getrennt (Reiter Lekkerland/Tabacon). Eine gemeinsame Liste über beide
+  Lieferanten wäre eine eigene Entscheidung von Kevin.
+- `VERSION`/`CACHE` überschneiden sich mit den offenen Branches `claude/task-20261215-001` (3.12, -23) und
+  `claude/task-20261215-002` (3.13, -24); hier deshalb 3.14 / -25. Beim Mergen in Reihenfolge prüfen.
+
 ## 11.12.2026 (Nachtrag) · Claude Code
 
 **Erledigt:** Branch-Präfix für ChatGPT in `AGENTS.md` von `chatgpt/` auf `gpt/` umgestellt (Kevins Entscheidung vom
