@@ -25,6 +25,10 @@
 **Tests – ehrlich:** `tests\run-test.ps1` wurde NICHT ausgeführt (für unbeaufsichtigte Aufträge gesperrt, Aufruf
 wurde verweigert). Auch eine Syntaxprüfung mit `node --check` war nicht erlaubt. Die neuen Checks sind also noch nie
 gelaufen; Code und Tests wurden nur durch Lesen geprüft.
+Nachtrag 16.12. (Fortsetzung nach Rückfrage APR-20261216-001): Kevin hat den Testbefehl freigegeben, der erneute
+Aufruf (`powershell -ExecutionPolicy Bypass -File tests\run-test.ps1`) wurde vom Werkzeug aber weiterhin verweigert –
+die Freigabe ist in der lokalen Konfiguration des Auftragsmanagers noch nicht eingetragen. Die Tests sind damit
+weiterhin NICHT gelaufen; vor einem Pull Request bzw. Merge müssen sie erst grün sein.
 
 **Offen / am PC zu prüfen:**
 - `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden. Schlägt ein neuer Check knapp fehl (Pixel-Toleranz),
