@@ -21,13 +21,17 @@
 
 **Tests:** NICHT ausgeführt. `tests\run-test.ps1` ist für unbeaufsichtigte Aufträge nicht freigegeben, Node/PowerShell
 waren in diesem Lauf ebenfalls gesperrt. Code nur von Hand geprüft.
+Nachtrag 16.12.2026 (Fortsetzung nach Kevins Freigabe APR-20261216-002): Kevin hat den Testbefehl freigegeben, die
+Agent-Umgebung hat `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` aber weiterhin abgelehnt (PowerShell-
+und Bash-Werkzeug „don't ask mode“). Tests deshalb weiter NICHT gelaufen, kein PR bis zum grünen Testlauf.
+Entscheidung Kevin: Bestelllisten bleiben je Lieferant getrennt, keine gemeinsame Liste.
 
 **Offen / am PC zu prüfen:**
 - `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden (auch die neuen Checks).
 - Bleiben bei Kevins echten Namen noch Ausreißer, bitte die genaue Schreibweise der betroffenen Einträge notieren
   (z. B. „L & M“ mit Leerzeichen wird als „L M“ sortiert, also vor „LM …“).
-- Die Bestellliste bleibt je Lieferant getrennt (Reiter Lekkerland/Tabacon). Eine gemeinsame Liste über beide
-  Lieferanten wäre eine eigene Entscheidung von Kevin.
+- Die Bestellliste bleibt je Lieferant getrennt (Reiter Lekkerland/Tabacon), so von Kevin entschieden (APR-20261216-002).
+- Testbefehl in der Berechtigungsliste des Auftragsmanagers wirklich eintragen, dann Tests laufen lassen.
 - `VERSION`/`CACHE` überschneiden sich mit den offenen Branches `claude/task-20261215-001` (3.12, -23) und
   `claude/task-20261215-002` (3.13, -24); hier deshalb 3.14 / -25. Beim Mergen in Reihenfolge prüfen.
 
