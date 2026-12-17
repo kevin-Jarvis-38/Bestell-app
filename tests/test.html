@@ -23,6 +23,11 @@ async function load({ mode = 'order', heute = '' } = {}) {
     frame.onload = () => setTimeout(res, 400);
     frame.src = '../index.html?t=' + Date.now() + (heute ? '&heute=' + heute : '');
   });
+  // Tests sollen Animationen unabhängig von der CI-Systempräferenz prüfen können.
+  const nativeMatchMedia = w().matchMedia.bind(w());
+  w().matchMedia = query => query.includes('prefers-reduced-motion')
+    ? { matches: false, media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } }
+    : nativeMatchMedia(query);
   if (mode === 'order') click('[data-mode-tab=order]');
 }
 const w = () => frame.contentWindow;
@@ -964,6 +969,323 @@ async function reset() {
         && qa('#histList .hist').length === 2 && q('#histDlg').open, 'Nur die gewählte Bestellung ist weg, die anderen bleiben');
       check(q('[data-act=history]').textContent.includes('(2)'), 'Knopf „Frühere Bestellungen“ zeigt die neue Anzahl');
       click('#histDlg [value=close]'); await wait(100);
+    }
+
+    // ---------- Produktbilder bleiben dauerhaft erhalten (Auftrag TASK-20261215-001) ----------
+    step('Produktbilder dauerhaft erhalten');
+    {
+      const ev = n => w().eval(n); // auch const/let der App (z. B. putPhoto, storageInfo)
+      const P = (id, name, photo) => ({ id, kind: 'product', name, photo, soll: null, sup: { lekkerland: true, tabacon: false }, count: { lekkerland: id === 'fx' ? 2 : 0, tabacon: 0 } });
+      const bild = async farbe => {
+        const c = d().createElement('canvas'); c.width = 8; c.height = 8;
+        const g = c.getContext('2d'); g.fillStyle = farbe; g.fillRect(0, 0, 8, 8);
+        return new Promise(r => c.toBlob(r, 'image/png'));
+      };
+      const fotos = () => ev('loadAllPhotos')();
+      const hatImg = id => !!q(`[data-id="${id}"] .thumb img`);
+      const daten = s => JSON.stringify(['route', 'orders', 'tasks', 'gas', 'history', 'waren'].map(k => s[k]));
+      const setzen = s => w().localStorage.setItem('bestellapp', typeof s === 'string' ? s : JSON.stringify(s));
+      const neustart = async () => { await load(); await wait(300); };
+
+      const basis = stored();
+      basis.route = [{ id: 'fs', kind: 'section', name: 'Fotos', emoji: '' }, P('fx', 'Foto X', true), P('fy', 'Foto Y', true), P('fz', 'Foto Z', false)];
+      basis.orders.lekkerland = { started: null, done: {}, na: {}, temp: [] };
+      basis.ui = { ...basis.ui, supplier: 'lekkerland', view: 'count' };
+      setzen(basis);
+      await ev('putPhoto')('fx', await bild('#c00'));
+      await ev('putPhoto')('fy', await bild('#0c0'));
+      await neustart();
+      check(hatImg('fx') && hatImg('fy') && !hatImg('fz'), 'Fotos werden beim Start über die Produkt-ID angezeigt');
+      const vorher = stored();
+      const waisen = ev('storageInfo').orphans; // Fotos aus früheren Testschritten ohne Produkt
+
+      // Mehrfacher Neustart
+      await neustart(); await neustart();
+      let f = await fotos();
+      check(f.has('fx') && f.has('fy') && hatImg('fx') && hatImg('fy') && daten(stored()) === daten(vorher), 'Zwei Neustarts: Fotos und alle übrigen Daten unverändert');
+
+      // Produktliste beim Start vorübergehend unvollständig (bis 3.11 wurde das Foto dabei gelöscht)
+      setzen({ ...vorher, route: vorher.route.filter(e => e.id !== 'fx') });
+      await neustart();
+      f = await fotos();
+      check(f.has('fx') && ev('storageInfo').orphans === waisen + 1, 'Produkt fehlt beim Start: sein Foto wird nicht gelöscht, sondern aufgehoben');
+      setzen(vorher);
+      await neustart();
+      check(hatImg('fx') && route().find(e => e.id === 'fx').photo, 'Produkt wieder da: Foto erscheint ohne neues Hochladen');
+
+      // Produktliste gar nicht lesbar
+      setzen('{kaputt');
+      await neustart();
+      f = await fotos();
+      check(f.has('fx') && f.has('fy') && w().localStorage.getItem('bestellapp-defekt') === '{kaputt',
+        'Unlesbare Produktliste beim Start: Fotos bleiben, der alte Stand wird als „bestellapp-defekt“ aufgehoben');
+      w().localStorage.removeItem('bestellapp-defekt');
+      setzen(vorher);
+      await neustart();
+      check(hatImg('fx') && hatImg('fy'), 'Danach mit lesbarem Stand: alle Fotos wieder da');
+
+      // Markierung „hat Foto“ verloren (z. B. von einer älteren zweiten Instanz überschrieben)
+      const ohneMarke = JSON.parse(JSON.stringify(vorher));
+      ohneMarke.route.find(e => e.id === 'fy').photo = false;
+      setzen(ohneMarke);
+      await neustart();
+      check(route().find(e => e.id === 'fy').photo === true && hatImg('fy') && daten(stored()) === daten(vorher),
+        'Fehlende Markierung „hat Foto“ wird beim Start nachgetragen, sonst ändert sich nichts');
+
+      // Zweite offene Workie (App + Browser-Tab) legt ein Produkt mit Foto an
+      const neuer = JSON.parse(JSON.stringify(vorher));
+      neuer.route.push(P('fn', 'Foto Neu', true));
+      await ev('putPhoto')('fn', await bild('#00c'));
+      setzen(neuer); // so hat es die andere Instanz gespeichert
+      w().dispatchEvent(new (w().StorageEvent)('storage', { key: 'bestellapp', newValue: JSON.stringify(neuer) }));
+      await wait(300);
+      ev('save')(); // diese Instanz speichert danach (früher: ihr alter Stand überschrieb das neue Produkt)
+      check(route().some(e => e.id === 'fn' && e.photo) && hatImg('fn') && route().find(e => e.id === 'fx').count.lekkerland === 2,
+        'Stand einer zweiten offenen Workie wird übernommen statt überschrieben');
+
+      // Normale Produktänderungen: Verschieben und Umbenennen
+      click('[data-act=toggle-edit]');
+      click('[data-id="fn"] [data-act=up]');
+      click('[data-id="fx"] [data-act=open]');
+      q('#pName').value = 'Foto X umbenannt';
+      await saveDlg();
+      click('[data-act=toggle-edit]');
+      await neustart();
+      f = await fotos();
+      const fxNeu = route().find(e => e.id === 'fx');
+      check(fxNeu.name === 'Foto X umbenannt' && fxNeu.photo && fxNeu.count.lekkerland === 2 && f.has('fx') && hatImg('fx') && hatImg('fn')
+        && route().findIndex(e => e.id === 'fn') < route().findIndex(e => e.id === 'fz'), 'Umbenennen und Verschieben: Fotos bleiben beim richtigen Produkt');
+
+      // Sicherung speichern und laden
+      const W = w();
+      let exported = null;
+      const origUrl = W.URL.createObjectURL;
+      W.URL.createObjectURL = b => { if (b && b.type === 'application/json') exported = b; return origUrl.call(W.URL, b); };
+      click('#menuBtn'); await wait(200);
+      click('#exportBtn'); await wait(600);
+      W.URL.createObjectURL = origUrl;
+      click('#menuDlg [value=close]'); await wait(100);
+      const sicherung = JSON.parse(await exported.text());
+      check(['fx', 'fy', 'fn'].every(id => sicherung.photos[id]), 'Sicherung enthält die Produktfotos');
+      await ev('putPhoto')('fo', await bild('#999')); // Foto ohne Produkt, gehört nicht zur Sicherung
+      const laden = async data => {
+        const dt = new (w().DataTransfer)(); dt.items.add(new (w().File)([JSON.stringify(data)], 'sicherung.json', { type: 'application/json' }));
+        q('#importInput').files = dt.files;
+        q('#importInput').dispatchEvent(new (w().Event)('change'));
+        await wait(300);
+        await answer(true);
+        await wait(600);
+      };
+      const vorLaden = stored();
+      await laden(sicherung);
+      f = await fotos();
+      check(hatImg('fx') && hatImg('fy') && hatImg('fn') && f.has('fo') && daten(stored()) === daten(vorLaden),
+        'Sicherung laden: Fotos richtig zugeordnet, übrige Fotos werden nicht mehr gelöscht, Daten gleich');
+      // Alte Sicherung ohne Fotos: vorhandene Fotos bleiben sichtbar
+      const ohneFotos = { ...sicherung };
+      delete ohneFotos.photos;
+      await laden(ohneFotos);
+      check(hatImg('fx') && hatImg('fy') && hatImg('fn'), 'Sicherung ohne Fotos laden: vorhandene Fotos bleiben erhalten');
+      await neustart();
+      check(hatImg('fx') && hatImg('fn'), 'Nach Sicherung laden und Neustart: Fotos weiter da');
+
+      // Dauerhaftes Speichern: Anfrage und tatsächlicher Status
+      const p = await ev('checkPersistence')();
+      click('#menuBtn'); await wait(200);
+      const txt = q('#storageInfo').textContent;
+      check((p === true && txt.includes('dauerhaft')) || (p === false && txt.includes('nicht erlaubt')) || (p === null && txt.includes('nicht bestätigen')),
+        `Dauerhaftes Speichern wird abgefragt und im Sicherungsfenster angezeigt (Browser: ${p})`);
+      click('#menuDlg [value=close]'); await wait(100);
+
+      // Verbindung zur Datenbank vom Browser geschlossen: wird neu geöffnet
+      (await ev('db')()).close();
+      f = await fotos();
+      check(f.has('fx'), 'Geschlossene Verbindung zum Foto-Speicher wird von selbst neu geöffnet');
+
+      // Bewusst gelöschtes Produkt: nur dessen Foto geht weg
+      click('[data-act=toggle-edit]');
+      click('[data-id="fn"] [data-act=delete]');
+      await answer(true); await wait(300);
+      f = await fotos();
+      check(!f.has('fn') && f.has('fx') && f.has('fy'), 'Produkt löschen entfernt nur sein eigenes Foto');
+      click('[data-act=toggle-edit]');
+    }
+
+    // ---------- Lieferkontrolle: Summen der Lieferscheine, mehrere Behälter, eigener Bereich ----------
+    // Die Belege sind nachgebaut (erfundene Artikel, Preise und Auftragsnummer). Übernommen sind nur die Eckdaten
+    // zweier älterer Beispiel-Lieferscheine: A = Behälter 1 von 11, 20 Positionen, Menge 31, 2.593,00 €;
+    // B = Behälter 3 von 11, 6 Positionen, Menge 47, 444,65 €; gleiche Lieferung → zusammen 78.
+    // Die Originalfotos liegen nicht im Repo; echte Fotos können später über tests/zettel-probe.html geprüft werden.
+    step('Lieferkontrolle');
+    {
+      await reset();
+      w().localStorage.setItem('bestellapp', JSON.stringify({ v: 3, route: [], orders: {}, history: [], ui: { lastBackup: Date.now() } }));
+      await load({ mode: 'tasks' });
+      const W = w();
+      const fmt = c => String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+$)/g, '.') + ',' + String(c % 100).padStart(2, '0');
+      const AUFTRAG = '6100001'; // erfunden
+      // Positionen [Menge, Einzelpreis in Cent]
+      const A = [...Array.from({ length: 19 }, (_, i) => [i < 12 ? 1 : 2, 6000 + 250 * i]), [5, 6860]];
+      const B = [[20, 675], [10, 600], [10, 750], [3, 2405], [2, 3100], [2, 2025]];
+      const summeVon = pos => [pos.reduce((s, [m]) => s + m, 0), pos.reduce((s, [m, e]) => s + m * e, 0)];
+      check(summeVon(A).join() === '31,259300' && summeVon(B).join() === '47,44465', 'Testbelege: A = 31 Stück/2.593,00 €, B = 47 Stück/444,65 €');
+      // Beleg als Wörter mit Rahmen, wie die Texterkennung sie liefert; rechte Spalten schräg (gewölbtes Papier)
+      const beleg = (pos, o = {}) => {
+        const ws = [], n = pos.length;
+        const wort = (t, x0, y, l, breite = 90) => ws.push({ t, x0, x1: x0 + breite, y0: y - 13, y1: y + 13, l, c: 90 });
+        pos.forEach(([menge, einzel], k) => {
+          const y = 600 + 46 * k, yr = y - 30 + 50 * k / Math.max(1, n - 1);
+          const gedruckt = o.gedruckt && o.gedruckt[k] != null ? o.gedruckt[k] : menge;
+          const gesamt = o.gesamt && o.gesamt[k] != null ? o.gesamt[k] : menge * einzel;
+          if (!(o.ohne || []).includes(k)) {
+            wort('T', 90, y, y, 20); wort(String(20000 + k), 160, y, y);
+            wort(String(700 + k), 570, y, y, 50);
+            ['Testartikel', 'Nr', String.fromCharCode(65 + k)].forEach((t, i) => wort(t, 640 + i * 110, y, y, 100));
+            wort(String(gedruckt), 1290, y, y, 30);
+          }
+          wort('STÜCK', 1600, yr, Math.round(yr), 160); wort(fmt(einzel), 1810, yr, Math.round(yr), 80); wort(fmt(gesamt), 2000, yr, Math.round(yr), 110);
+        });
+        if (o.summe !== false) {
+          const [m, c] = o.summe || summeVon(pos);
+          const ys = 600 + 46 * n + 10;
+          wort('Summe', 90, ys, ys, 120);
+          // umbruch: die Menge rutscht etwas tiefer und landet in einer eigenen Texterkennungs-Zeile, leicht nach rechts verschoben
+          if (m != null) o.umbruch ? wort(String(m), 1330, ys + 18, ys + 18, 30) : wort(String(m), 1290, ys, ys, 30);
+          wort(fmt(c), 2000, ys + 20, Math.round(ys + 20), 110);
+        }
+        return ws;
+      };
+      const text = (nr, von, auftrag = AUFTRAG) => `Behälter ${nr} von ${von}\n${auftrag} Auftragsnr.\nLieferdatum 01.12.26`;
+      const mengen = z => z.rows.reduce((s, r) => s + (r.sicher ? r.menge : 0), 0);
+
+      const lsCent = W.eval('lsCent'), LS_PREIS = W.eval('LS_PREIS');
+      check(lsCent('2.593,00') === 259300 && lsCent('444,65') === 44465 && lsCent('6,5') === 650 && lsCent('97,00') === 9700
+        && LS_PREIS.test('2.593,00') && LS_PREIS.test('97,00') && !LS_PREIS.test('6100001') && !LS_PREIS.test('1.000'),
+        'Beträge mit Tausenderpunkt werden richtig gelesen (2.593,00 € = 259300 Cent)');
+      const zA = W.lsAuswerten(beleg(A), text(1, 11));
+      check(zA.rows.length === 20 && mengen(zA) === 31 && zA.summeMenge === 31 && zA.summeCent === 259300 && zA.summeOk
+        && zA.behaelter.nr === 1 && zA.behaelter.von === 11 && zA.auftrag === AUFTRAG && !zA.hinweise.length,
+        `Beispiel A: 20 Positionen, Menge 31, Summe 2.593,00 € bestätigt (gelesen: ${zA.rows.length} Pos., ${mengen(zA)}, Summe ${zA.summeMenge}/${zA.summeCent})`);
+      const zB = W.lsAuswerten(beleg(B), text(3, 11));
+      check(zB.rows.length === 6 && mengen(zB) === 47 && zB.summeMenge === 47 && zB.summeCent === 44465 && zB.summeOk && zB.behaelter.nr === 3,
+        `Beispiel B: 6 Positionen, Menge 47, Summe 444,65 € bestätigt (gelesen: ${zB.rows.length} Pos., ${mengen(zB)})`);
+
+      // Gemeinsam auswerten: gleiche Auftragsnummer = eine Lieferung, zusammen 78
+      const lfs = [];
+      let m = W.lsEinsortieren(lfs, [W.lsZettelAusLesung(zA), W.lsZettelAusLesung(zB)], 'tabacon');
+      let st = W.lsLieferungStatus(lfs[0].zettel);
+      check(lfs.length === 1 && lfs[0].auftrag === AUFTRAG && lfs[0].zettel.length === 2 && st.menge === 78 && st.positionen === 26 && st.mengeOk
+        && st.fehlend.join() === '2,4,5,6,7,8,9,10,11' && !st.vollstaendig && m.every(x => x.startsWith('✓')),
+        `A + B gemeinsam: eine Lieferung, Menge 78 bestätigt, Behälter 2 und 4–11 fehlen noch (Menge ${st.menge})`);
+      m = W.lsEinsortieren(lfs, [W.lsZettelAusLesung(zA)], 'tabacon');
+      st = W.lsLieferungStatus(lfs[0].zettel);
+      check(lfs[0].zettel.length === 2 && st.menge === 78 && m[0].includes('doppelt'), 'Behälter 1 nochmal fotografiert: zählt nur einmal (weiter 78)');
+      const zA2 = W.lsAuswerten(beleg(A), text(1, 11, '6100002'));
+      W.lsEinsortieren(lfs, [W.lsZettelAusLesung(zA2)], 'tabacon');
+      check(lfs.length === 2 && W.lsLieferungStatus(lfs[0].zettel).menge === 78 && W.lsLieferungStatus(lfs[1].zettel).menge === 31,
+        'Andere Auftragsnummer: eigene Lieferung, nichts vermischt');
+      const ohneNr = W.lsAuswerten(beleg(B), 'Behälter 3 von 11');
+      const lfs2 = [];
+      W.lsEinsortieren(lfs2, [W.lsZettelAusLesung(zA), W.lsZettelAusLesung(ohneNr)], 'tabacon');
+      check(lfs2.length === 1 && W.lsLieferungStatus(lfs2[0].zettel).menge === 78 && lfs2[0].zettel[1].hinweise.some(h => h.includes('Auftragsnummer')),
+        'Foto ohne lesbare Auftragsnummer: kommt zur einzigen Auftragsnummer im Stapel, mit Hinweis');
+      const zw = W.lsZettelAusLesung(zB);
+      zw.id = 'anders'; zw.rows[0].menge = 19;
+      const lfs3 = [{ id: 'l', sup: 'tabacon', at: 1, auftrag: AUFTRAG, bestellung: null, zettel: [W.lsZettelAusLesung(zA), W.lsZettelAusLesung(zB), zw] }];
+      st = W.lsLieferungStatus(lfs3[0].zettel);
+      check(!st.mengeOk && st.hinweise.some(h => h.includes('Behälter 3 mehrfach')), 'Doppelter Behälter in alten Daten wird als Widerspruch gemeldet');
+
+      // Fehlerfälle
+      const zU = W.lsAuswerten(beleg(A, { umbruch: true }), text(1, 11));
+      check(zU.summeMenge === 31 && zU.summeOk, 'Summenzeile über einen Zeilenumbruch und leicht verschoben: Menge 31 wird trotzdem gefunden');
+      const zS = W.lsAuswerten(beleg(A, { summe: false }), text(1, 11));
+      const sS = W.lsZettelStatus(W.lsZettelAusLesung(zS));
+      check(!zS.summeOk && zS.hinweise.includes('Summenzeile nicht gefunden') && sS.ok === false && sS.menge === 31,
+        'Fehlende Summenzeile: Menge 31 gelesen, aber als nicht bestätigt markiert');
+      const zF = W.lsAuswerten(beleg(A, { summe: [30, 259300] }), text(1, 11));
+      const sF = W.lsZettelStatus(W.lsZettelAusLesung(zF));
+      check(!zF.summeOk && sF.ok === false && sF.hinweise.some(h => h.includes('Positionen ergeben 31, Summenzeile sagt 30')),
+        'Positionen (31) ≠ Summenzeile (30): Abweichung wird gemeldet, nicht als richtig übernommen');
+      const zM = W.lsAuswerten(beleg(A, { ohne: [5] }), text(1, 11));
+      const sM = W.lsZettelStatus(W.lsZettelAusLesung(zM));
+      check(zM.rows.length === 19 && !zM.summeOk && sM.ok === false && zM.hinweise.some(h => h.includes('fehlt eine Position')),
+        'Fehlende Position (19 statt 20 erkannt): wird gemeldet, Summe nicht bestätigt');
+      // Gesamtbetrag einer Zeile verlesen (2 × statt 1 ×): gedruckte Menge 1 und Summenzeile 31 korrigieren das
+      const zV = W.lsAuswerten(beleg(A, { gesamt: { 2: 2 * 6500 } }), text(1, 11));
+      const r2 = zV.rows[2];
+      check(r2.sicher && r2.menge === 1 && r2.gesamt === 6500 && r2.ausSumme && mengen(zV) === 31,
+        'Verlesener Betrag (ergäbe 2 Stück): gedruckte Menge 1 + Summenzeile 31 stimmen überein → 1 übernommen');
+      // Zwei Zeilen verlesen: nicht auflösbar → beide offen, kein Wert gespeichert
+      const zZ = W.lsAuswerten(beleg(A, { gesamt: { 2: 2 * 6500, 4: 3 * 7000 } }), text(1, 11));
+      const gZ = W.lsZettelAusLesung(zZ);
+      check(!zZ.summeOk && gZ.rows[2].menge === null && gZ.rows[4].menge === null && gZ.rows[2].hinweis.includes('gedruckt 1')
+        && W.lsZettelStatus(gZ).hinweise.includes('2 Mengen unklar'), 'Zwei Widersprüche: Mengen bleiben leer und werden zum Abschreiben angezeigt');
+      // Gedruckte Menge verlesen (7 statt 1), Rechnung und Summenzeile passen: Rechnung gilt
+      const zG = W.lsAuswerten(beleg(A, { gedruckt: { 3: 7 } }), text(1, 11));
+      check(zG.summeOk && zG.rows[3].menge === 1, 'Verlesene gedruckte Menge, aber Summen bestätigen die Rechnung: bleibt 1');
+
+      // Alte Daten bleiben ladbar
+      const alt = { nr: '104', name: 'Alt', menge: 2, einzel: 100, gesamt: 200, einheit: '' };
+      const nAlt = W.normalize({ history: [{ id: 'h', sup: 'tabacon', at: 5, items: [{ id: 'x', name: 'X', qty: 2 }], lieferung: { zettel: [{ id: 'z', at: 5, behaelter: 1, von: 2, auftrag: null, rows: [alt] }] } }] });
+      const zAlt = nAlt.history[0].lieferung.zettel[0];
+      check(!('summeMenge' in zAlt) && !('hinweise' in zAlt) && W.lsZettelStatus(zAlt).ok === null && Array.isArray(nAlt.lieferungen) && !nAlt.lieferungen.length,
+        'Alte Lieferhistorie und Sicherung ohne Lieferkontrolle laden unverändert (leere Lieferungen)');
+      const nNeu = W.normalize({ lieferungen: JSON.parse(JSON.stringify(lfs)) });
+      check(nNeu.lieferungen.length === 2 && nNeu.lieferungen[0].zettel[0].summeMenge === 31 && W.lsLieferungStatus(nNeu.lieferungen[0].zettel).menge === 78,
+        'Lieferungen überstehen Neustart/Sicherung');
+
+      // Oberfläche: eigener Bereich ohne Bestellliste, Foto-Stapel, gemeinsame Auswertung
+      check(!!q('[data-mode-tab=lieferung]') && q('[data-mode-tab=lieferung]').getAttribute('aria-label') === 'Lieferkontrolle' && q('[data-mode-tab=lieferung]').textContent.replace(/­/g, '').includes('Lieferkontrolle'), 'Unten in der Leiste: „Lieferkontrolle“');
+      click('[data-mode-tab=lieferung]'); await wait(150);
+      const vorher = JSON.stringify({ r: stored().route, o: stored().orders, h: stored().history });
+      check(q('#appTitle').textContent === 'Lieferkontrolle' && !!q('#lkKamera') && q('#lkKamera').getAttribute('capture') === 'environment' && q('#lkGalerie').multiple,
+        'Lieferkontrolle öffnet ohne Bestellliste und ohne Artikel; Kamera und Galerie (Mehrfachauswahl) da');
+      const fotos = async (sel, n) => {
+        const dt = new W.DataTransfer();
+        for (let i = 0; i < n; i++) dt.items.add(new W.File(['x'], `zettel${i}.jpg`, { type: 'image/jpeg' }));
+        q(sel).files = dt.files;
+        q(sel).dispatchEvent(new W.Event('change', { bubbles: true }));
+        await wait(150);
+      };
+      await fotos('#lkKamera', 1);
+      check(qa('.lk-fotos li').length === 1 && q('.lk-btns').textContent.includes('Nächstes Foto'), 'Erstes Kamerafoto liegt im Stapel, Knopf „Nächstes Foto“');
+      await fotos('#lkKamera', 1);
+      await fotos('#lkKamera', 1);
+      check(qa('.lk-fotos li').length === 3 && q('[data-lk-act=auswerten]').textContent.includes('Alle 3 Fotos'), 'Drei Fotos nacheinander mit der Kamera, Vorschau zeigt alle');
+      click(qa('[data-lk-weg]')[2]); await wait(100);
+      check(qa('.lk-fotos li').length === 2, 'Einzelnes Foto vor dem Auswerten entfernt');
+      await fotos('#lkGalerie', 2);
+      check(qa('.lk-fotos li').length === 4, 'Mehrfachauswahl aus der Galerie kommt in denselben Stapel');
+      const folge = [zA, zB, zA, { rows: [] }];
+      let k = 0;
+      const echt = W.zettelLesen;
+      W.zettelLesen = async () => JSON.parse(JSON.stringify(folge[k++]));
+      click('[data-lk-act=auswerten]'); await wait(500);
+      let lfSt = stored().lieferungen;
+      let body = q('#main').textContent;
+      check(k === 4 && lfSt.length === 1 && lfSt[0].zettel.length === 2 && W.lsLieferungStatus(lfSt[0].zettel).menge === 78
+        && body.includes('Auftrag ' + AUFTRAG) && body.includes('78') && body.includes('bestätigt') && body.includes('zählt nur einmal'),
+        'Gemeinsam ausgewertet: eine Lieferung mit 78, doppeltes Foto nur einmal gezählt');
+      check(qa('.lk-fotos li').length === 1 && q('.lk-fotos li').classList.contains('fehler') && body.includes('nicht lesbar'),
+        'Nicht lesbares Foto bleibt markiert im Stapel, die gelesenen sind raus');
+      check(JSON.stringify({ r: stored().route, o: stored().orders, h: stored().history }) === vorher,
+        'Bestellungen, Produkte und Historie bleiben unverändert');
+      click('[data-lk-act=verwerfen]'); await answer(true);
+      check(!q('.lk-fotos'), 'Stapel verwerfen');
+      // Abweichung sichtbar, Menge unklar zum Abschreiben
+      folge.splice(0, folge.length, W.lsAuswerten(beleg(A, { summe: [30, 259300] }), text(1, 2, '6100003')),
+        W.lsAuswerten(beleg(A, { gesamt: { 2: 2 * 6500, 4: 3 * 7000 } }), text(2, 2, '6100003')));
+      k = 0;
+      await fotos('#lkGalerie', 2);
+      click('[data-lk-act=auswerten]'); await wait(500);
+      body = q('#main').textContent;
+      check(body.includes('Summenzeile sagt 30') && body.includes('nicht bestätigt') && qa('.ls-menge').length === 2,
+        'Abweichung und unklare Mengen sind sichtbar markiert, Felder zum Eintragen da');
+      const feld = qa('.ls-menge')[0];
+      feld.value = '1'; feld.dispatchEvent(new W.Event('change', { bubbles: true })); await wait(150);
+      check(qa('.ls-menge').length === 1, 'Von Hand eingetragene Menge wird übernommen');
+      W.zettelLesen = echt;
+      click('[data-mode-tab=order]'); await wait(100);
     }
 
     // ---------- Offline-Speicher ----------
