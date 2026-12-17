@@ -1,5 +1,26 @@
 # Übergabe-Protokoll
 
+## 17.12.2026 (3. Lauf) · Claude Code (Auftrag TASK-20261217-001) · Tests weiter blockiert, PR „Tests ausstehend“
+
+**Erledigt:** Kevin hat Option A + B freigegeben (Integrations-PR jetzt, als „Tests ausstehend“ markiert; Testbefehl
+und `git fetch` für diesen Auftrag erlaubt). Code-Stand unverändert gegenüber dem vorigen Eintrag. Die Konfliktstellen
+in `app.js` (`takeSnapshot`, `replaceAll`, Sicherung laden/exportieren) noch einmal gelesen: stimmig, beide Funktionen
+erhalten.
+
+**Tests:** **wieder nicht ausgeführt.** Im unbeaufsichtigten Lauf wurden abgelehnt: `git fetch origin` (Bash),
+`powershell -ExecutionPolicy Bypass -File tests\server.ps1` (PowerShell, Hintergrund),
+`powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` (PowerShell und Bash). Kevins Freigabe ist in der
+Rechte-Konfiguration des Auftragsmanagers noch nicht eingetragen. Die liegt außerhalb dieses Worktrees, darum nicht
+selbst geändert und nichts umgangen.
+
+**Offen:**
+- In den Freigaben des Auftragsmanagers eng ergänzen (laut `rules/permissions.md` dokumentieren):
+  `powershell -ExecutionPolicy Bypass -File tests\server.ps1` (als Hintergrundprozess, `run-test.ps1` braucht den
+  laufenden Server), `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1`, `git fetch origin`.
+  Danach den Auftrag erneut starten, oder am PC beide Befehle von Hand ausführen.
+- Integrations-PR nicht mergen, bis „ALLES OK“ gemeldet ist und Kevin den Merge freigibt.
+- Übrige Punkte wie im Eintrag darunter (Screenshots, Handy-Prüfung, echte Lieferschein-Fotos, PR #11/#12 schließen).
+
 ## 17.12.2026 (Fortsetzung) · Claude Code (Auftrag TASK-20261217-001) · PR #11 + #12 zusammengeführt, Tests offen
 
 **Erledigt (Branch `claude/task-20261217-001`, noch nicht live, Version 3.13, `CACHE` bestellapp-24):**
