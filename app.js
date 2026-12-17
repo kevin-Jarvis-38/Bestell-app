@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.13';
+const VERSION = '3.14';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -18,7 +18,24 @@ const $ = sel => document.querySelector(sel);
 const main = $('#main');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-const byName = (a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base', numeric: true });
+// Alphabetische Reihenfolge der Produkte (Bestellliste, Teilen, Verlauf, Zuordnung beim Lieferschein).
+// Verglichen wird ein bereinigter Name: Sonderzeichen wie in „L&M“, „L.M.“ oder „LM-Rot“, Symbole/Emojis,
+// unsichtbare Zeichen und doppelte Leerzeichen dürfen die Reihenfolge nicht durcheinanderbringen.
+// Umlaute (ä wie a) und Groß-/Kleinschreibung regelt der deutsche Vergleich, Zahlen zählen als Zahl („2“ vor „10“).
+// Sind zwei Namen danach gleich, entscheiden der genaue Name und die ID, damit die Reihenfolge immer gleich bleibt.
+const NAME_SORT = new Intl.Collator('de', { sensitivity: 'base', numeric: true });
+const NAME_EXACT = new Intl.Collator('de', { sensitivity: 'variant', numeric: true });
+const sortName = name => String(name ?? '')
+  .normalize('NFKC')
+  .replace(/[\p{Cf}&+'’‘´`]/gu, '') // unsichtbare Zeichen und Verbinder wie in „L&M“ fallen weg
+  .replace(/(\d)[.,](?=\d)/g, '$1\u0000') // Dezimal-/Tausendertrenner („0,5 l“) bleiben erhalten …
+  .replace(/\./g, '') // … andere Punkte („L.M.“) fallen weg
+  .replace(/[^\p{L}\p{N}\u0000]+/gu, ' ') // übrige Zeichen (Bindestrich, Schrägstrich, Emojis …) zählen als Leerzeichen
+  .replace(/\u0000/g, ',')
+  .trim();
+const byName = (a, b) => NAME_SORT.compare(sortName(a.name), sortName(b.name))
+  || NAME_EXACT.compare(String(a.name ?? ''), String(b.name ?? ''))
+  || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
 const buzz = () => navigator.vibrate && navigator.vibrate(12);
 const isProduct = e => e.kind === 'product';
 const isSection = e => e.kind === 'section';
@@ -627,7 +644,7 @@ function scrubLabel() {
   }
   if (section) return section.textContent.trim();
   for (const el of main.querySelectorAll('.list .name')) {
-    if (el.getBoundingClientRect().bottom > limit) return el.textContent.trim().charAt(0).toUpperCase();
+    if (el.getBoundingClientRect().bottom > limit) return (sortName(el.firstChild ? el.firstChild.textContent : '') || el.textContent.trim()).charAt(0).toUpperCase();
   }
   return '';
 }
