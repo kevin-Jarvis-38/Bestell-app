@@ -1,5 +1,33 @@
 # Übergabe-Protokoll
 
+## 17.12.2026 · Claude Code (Auftrag TASK-20261217-003) · Ursache gefunden, Umsetzung wartet auf PR #15
+
+**Erledigt (nur Analyse, keine App-Datei geändert):**
+- Stand geprüft: Branch-Basis = `main` 1de3429 (Version 3.13). Der Sortier-PR (#15, Branch
+  `claude/task-20261217-002`, Commit bd47308, Version 3.14) ist im lokal bekannten `origin/main` **nicht** enthalten.
+  `gh` und `git fetch` waren gesperrt, ein neuerer Merge auf GitHub ist also nicht auszuschließen. PR #15 ändert
+  `app.js`, `sw.js`, `tests/test.html`. Laut Auftrag deshalb noch keine Änderungen an diesen Dateien und `style.css`.
+- **Ursache des Fehlers (Stand 3.13):** Es scrollt das **Dokument** (`window`). `html`, `body` und `main` haben
+  kein `overflow`, und es gibt keinen eigenen Scroll-Container. Fest stehen bleibt nur die Kopfzeile `.top`
+  (`position: sticky; top: calc(-1 * var(--title-h))`). Das Suchfeld `.search` (`renderCount()` in `app.js`) ist ein
+  normales Element in `main` (`style.css`: `.search { position: relative; }`) und scrollt mit der Liste weg. Es gibt
+  in 3.13 auch **keine** Merkfunktion für die Stelle vor der Suche: Leeren (`clear-search` bzw. `input`) ruft nur
+  `renderList()` auf, die Position bleibt, wo sie gerade ist. Die beschriebene Wiederherstellung gibt es nur auf dem
+  nie gemergten Branch `claude/task-20261215-002`.
+- Alter Versuch `claude/task-20261215-002` (0b8ebc5) als Diagnosematerial gelesen: `.search` sticky mit
+  `top: var(--head)`, Suchanker (Produkt-ID + Bildschirm-Offset), `keepSearchInPlace()`, `--search-h` für
+  `scroll-margin-top`, `stickyBottom()` für Sprungknöpfe/Scroll-Leiste. Grund für „auf dem Handy nicht verifiziert“:
+  Er ist nie nach `main` gekommen, das Handy hatte ihn also nie. Es gibt auch Schwächen für eine Neuumsetzung:
+  `.list.searching { min-height: 100vh }` (bei offener Tastatur besser `100dvh` bzw. `visualViewport`). Außerdem
+  läuft `keepSearchInPlace()` nach jedem Tastendruck mit `scrollTo()`, und das kann auf Android neben dem
+  Browser-eigenen „Fokus sichtbar halten“ springen. Die Basis 3.11 ist veraltet (Lieferkontrolle und Produktfotos
+  fehlen).
+
+**Offen:** Kevins Entscheidung, ob auf PR #15 gewartet oder darauf aufgesetzt wird (siehe Rückfrage). Danach:
+Umsetzung auf neuestem Stand, `VERSION`/`CACHE` erhöhen, Regressionstests in `tests/test.html`.
+
+**Tests:** nicht ausgeführt (keine Code-Änderung).
+
 ## 17.12.2026 (4. Lauf) · Claude Code (Auftrag TASK-20261217-001) · Tests weiter blockiert, PR „Tests ausstehend“
 
 **Erledigt:** Kevins Antwort auf APR-20261217-004 (Option A) umgesetzt, soweit möglich. Code-Stand unverändert
