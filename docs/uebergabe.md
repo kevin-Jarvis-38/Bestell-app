@@ -1,5 +1,33 @@
 # Übergabe-Protokoll
 
+## 17.12.2026 · Claude Code (Auftrag TASK-20261217-001) · PR #11 + #12 zusammenführen – blockiert
+
+**Erledigt:** Projektregeln, `main` (131f983) und beide PR-Branches geprüft: PR #11 = `claude/task-20261214-001`
+(Commit 5fe137f, Lieferkontrolle), PR #12 = `claude/task-20261215-001` (Commits 0de198f + a1fbab6, Produktbilder).
+Beide zweigen von 131f983 ab. App-Code unverändert, keine Zusammenführung erfolgt.
+
+**Blockiert (nicht umgangen):** Im unbeaufsichtigten Lauf sind nur lesende Git-Befehle erlaubt. Abgelehnt wurden
+`git fetch`, `git merge`, `git cherry-pick`, `git checkout <branch> -- <datei>` sowie
+`powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` (Bash und PowerShell). Damit lässt sich weder
+nachvollziehbar zusammenführen noch testen. Gleiches Problem wie am 15./16.12.
+
+**Erwartete Konflikte und geplante Auflösung (für den nächsten Lauf):**
+- `app.js` `VERSION` / `sw.js` `CACHE`: beide 3.12 / bestellapp-23 → gemeinsam **3.13 / bestellapp-24**.
+- `app.js` `takeSnapshot()`: Foto-Auswahl aus #12 (alle Produkte im Laufweg) **und** `lieferungen` aus #11 im Punkt.
+- `app.js` `replaceAll()`: Signatur mit `lieferungen` (#11), Foto-Schreiben in einer Transaktion ohne
+  `clearPhotos()` plus `attachPhotos()` danach (#12); `lieferungen === undefined` → jetzige behalten (#11).
+- `app.js` Sicherung laden: nur `data:`-Bilder (#12) und `fresh.lieferungen` an `replaceAll` (#11).
+- `index.html`: beide Ergänzungen unabhängig (Leisten-Knopf #11, `#storageInfo` #12).
+- `tests/test.html`: beide neuen Abschnitte behalten (Lieferkontrolle vor „Offline-Speicher“, Produktbilder-Abschnitt).
+- `README.md`, `docs/uebergabe.md`: beide Einträge übernehmen.
+- Inhaltlich passt es zusammen: `adoptStoredState()` (#12) läuft über `normalize()`, übernimmt also auch
+  `lieferungen` (#11).
+
+**Tests:** **nicht ausgeführt** (gesperrt, s. o.). Echte Lieferschein-Fotos weiterhin nicht verifiziert.
+
+**Offen:** Kevin muss für unbeaufsichtigte Aufträge `git merge` (oder `git cherry-pick`) und den Testbefehl
+freigeben – oder die Integration und `tests\run-test.ps1` von Hand am PC laufen lassen.
+
 ## 11.12.2026 (Nachtrag) · Claude Code
 
 **Erledigt:** Branch-Präfix für ChatGPT in `AGENTS.md` von `chatgpt/` auf `gpt/` umgestellt (Kevins Entscheidung vom
