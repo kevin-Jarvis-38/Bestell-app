@@ -1,0 +1,61 @@
+name: Workie integration tests
+
+on:
+  push:
+    branches:
+      - claude/task-20261217-001
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  browser-tests:
+    name: Workie browser regression tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout integration branch
+        uses: actions/checkout@v4
+
+      - name: Run browser tests
+        shell: powershell
+        run: |
+          $server = $null
+          try {
+            $server = Start-Process -FilePath powershell.exe -ArgumentList @(
+              '-NoProfile',
+              '-ExecutionPolicy', 'Bypass',
+              '-File', 'tests/server.ps1'
+            ) -PassThru -WindowStyle Hidden
+
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              try {
+                $client = [System.Net.Sockets.TcpClient]::new()
+                $client.Connect('127.0.0.1', 8765)
+                $client.Dispose()
+                $ready = $true
+                break
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (-not $ready) { throw 'Testserver auf Port 8765 wurde nicht erreichbar.' }
+
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/run-test.ps1
+            $resultFile = Join-Path $PWD 'tests/result.txt'
+            if (-not (Test-Path $resultFile)) { throw 'tests/result.txt wurde nicht erzeugt.' }
+
+            $result = Get-Content $resultFile -Raw -Encoding UTF8
+            Write-Output $result
+            if ($result -notmatch '^ALLES OK(?:\r?\n|$)') {
+              throw 'Workie-Browsertests melden Fehler oder wurden nicht vollständig abgeschlossen.'
+            }
+          } finally {
+            if ($server -and -not $server.HasExited) {
+              Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+            }
+          }
