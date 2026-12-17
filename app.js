@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.14';
+const VERSION = '3.15';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -341,6 +341,13 @@ let state = loadState();
 state.ui.mode = 'tasks'; // die App startet immer bei den Aufgaben von heute
 let editing = false;
 let search = '';
+// Stelle im Laufweg von vor der Suche (siehe „Suche: Stelle im Laufweg merken“)
+let searchAnchor = null;
+// Suche beenden, ohne an die alte Stelle zurückzuspringen (z. B. beim Wechsel von Lieferant oder Ansicht)
+function resetSearch() {
+  search = '';
+  searchAnchor = null;
+}
 const supName = () => SUPPLIERS.find(s => s.key === state.ui.supplier).name;
 const orderItems = k => [...state.route.filter(e => isProduct(e) && e.sup[k] && e.count[k] > 0), ...state.orders[k].temp].sort(byName);
 // Produkt aus dem Laufweg oder temporäres Produkt des Lieferanten
@@ -546,13 +553,26 @@ function thumb(p) {
 
 // ---------- Kopfzeile, Scrollposition, Abschnitts-Knöpfe ----------
 
-// Die Titelzeile scrollt weg, der Rest der Kopfzeile bleibt stehen (--head = stehender Teil)
+// Die Titelzeile scrollt weg, der Rest der Kopfzeile bleibt stehen (--head = stehender Teil).
+// In „Durchgehen“ steht das Suchfeld direkt darunter ebenfalls fest (style.css: .search ist sticky mit top: --head,
+// --search-h = seine Höhe). Gescrollt wird immer das ganze Dokument (window), es gibt keinen eigenen Scroll-Container.
 const header = $('.top');
-new ResizeObserver(() => {
-  const titleH = $('#titleRow').offsetHeight;
-  document.documentElement.style.setProperty('--title-h', titleH + 'px');
-  document.documentElement.style.setProperty('--head', header.offsetHeight - titleH + 'px');
-}).observe(header);
+const headHeight = () => header.offsetHeight - $('#titleRow').offsetHeight;
+const searchBox = () => main.querySelector('.search');
+function syncHead() {
+  const root = document.documentElement.style;
+  const box = searchBox();
+  root.setProperty('--title-h', $('#titleRow').offsetHeight + 'px');
+  root.setProperty('--head', headHeight() + 'px');
+  root.setProperty('--search-h', (box ? box.offsetHeight : 0) + 'px');
+}
+new ResizeObserver(syncHead).observe(header);
+
+// Unterkante von allem, was oben fest steht: Kopfzeile und – sobald es oben angekommen ist – das Suchfeld
+function stickyBottom() {
+  const box = searchBox();
+  return Math.max(header.getBoundingClientRect().bottom, box ? box.getBoundingClientRect().bottom : 0);
+}
 
 const scrollKey = () => (state.ui.mode !== 'order' ? state.ui.mode : state.ui.supplier + ':' + state.ui.view);
 let scrollTimer;
@@ -560,7 +580,7 @@ let chipFrame = 0;
 addEventListener('scroll', () => {
   clearTimeout(scrollTimer);
   scrollTimer = setTimeout(() => {
-    state.ui.scroll[scrollKey()] = Math.round(scrollY);
+    rememberScroll();
     save();
   }, 250);
   if (!chipFrame) chipFrame = requestAnimationFrame(() => { chipFrame = 0; markChip(); updateScrubber(); });
@@ -568,7 +588,59 @@ addEventListener('scroll', () => {
 
 function rememberScroll() {
   clearTimeout(scrollTimer);
-  state.ui.scroll[scrollKey()] = Math.round(scrollY);
+  // Während einer Suche gilt weiter die Stelle von vor der Suche, nicht die in der kurzen Trefferliste
+  if (searchAnchor && searchAnchor.key === scrollKey()) state.ui.scroll[searchAnchor.key] = searchAnchor.y;
+  else state.ui.scroll[scrollKey()] = Math.round(scrollY);
+}
+
+// ---------- Suche: Stelle im Laufweg merken ----------
+// Beim ersten Buchstaben merkt sich Workie, welcher Eintrag gerade direkt unter dem Suchfeld steht (Produkt- bzw.
+// Abschnitts-ID und sein Abstand zum oberen Bildschirmrand). Wird die Suche ganz geleert, steht genau dieser Eintrag
+// wieder an derselben Stelle – auch wenn sich Kopfzeile oder Liste inzwischen in der Höhe verändert haben. Den
+// Suchbegriff ändern, mehrmals suchen oder in den Treffern scrollen ändert die gemerkte Stelle nicht.
+// Es gibt dafür keine eigene Scroll-Speicherung: der Anker sorgt nur dafür, dass rememberScroll() während der Suche
+// weiter den alten Wert in state.ui.scroll schreibt.
+
+function takeSearchAnchor() {
+  const limit = stickyBottom();
+  const rows = [...main.querySelectorAll('#list > li')];
+  const el = rows.find(li => li.getBoundingClientRect().bottom > limit) || rows[0];
+  const id = el ? el.dataset.id || (el.id.startsWith('sec-') ? el.id.slice(4) : '') : '';
+  searchAnchor = { key: scrollKey(), y: Math.round(scrollY), id: id || null, top: id ? el.getBoundingClientRect().top : 0 };
+  state.ui.scroll[searchAnchor.key] = searchAnchor.y;
+}
+
+function anchorRow(id) {
+  for (const li of main.querySelectorAll('#list > li')) if (li.dataset.id === id || li.id === 'sec-' + id) return li;
+  return null;
+}
+
+function restoreSearchAnchor() {
+  const a = searchAnchor;
+  searchAnchor = null;
+  if (!a || a.key !== scrollKey()) return;
+  scrollTo(0, a.y); // Rückfall, falls es den Eintrag nicht mehr gibt
+  const el = a.id && anchorRow(a.id);
+  if (el) scrollBy(0, Math.round(el.getBoundingClientRect().top - a.top));
+  rememberScroll();
+  markChip();
+  updateScrubber();
+}
+
+// Während der Suche bleibt das Suchfeld, wo es ist, und die Treffer beginnen direkt darunter. Steht das Feld schon
+// oben fest, wird die Seite genau so weit zurückgesetzt, dass es oben fest bleibt – das Feld selbst bewegt sich dabei
+// nicht. Nur wenn die Seite dafür tatsächlich zu weit unten steht, wird gescrollt (also höchstens einmal je Suche,
+// nicht bei jedem Tastendruck), damit es nicht mit dem „Eingabefeld sichtbar halten“ des Browsers bei offener
+// Bildschirmtastatur kollidiert.
+function keepSearchInPlace() {
+  const box = searchBox();
+  const before = box && box.previousElementSibling;
+  if (!before) return;
+  // Lage im Dokument, unabhängig von der Einblend-Animation (main.enter verschiebt main kurz per transform):
+  // Abstand innerhalb von main aus den Rechtecken (beide gleich verschoben) plus Lage von main ohne transform.
+  const inMain = before.getBoundingClientRect().bottom - main.getBoundingClientRect().top;
+  const stuckAt = Math.round(main.offsetTop + inMain - headHeight());
+  if (scrollY > stuckAt) scrollTo(0, stuckAt);
 }
 
 function renderChips() {
@@ -585,7 +657,7 @@ function markChip() {
   const chips = $('#secChips');
   if (chips.hidden) return;
   let active = null;
-  const limit = header.getBoundingClientRect().bottom + 30;
+  const limit = stickyBottom() + 30;
   for (const el of main.querySelectorAll('[id^="sec-"]')) {
     if (el.getBoundingClientRect().top <= limit) active = el.id.slice(4);
     else break;
@@ -612,16 +684,19 @@ const scrubThumb = scrubber.querySelector('.scrub-thumb');
 const scrubBubble = scrubber.querySelector('.scrub-bubble');
 let scrubbing = false;
 
+// Die Leiste beginnt unter Kopfzeile und Suchfeld (dort, wo das Suchfeld oben fest steht), damit sie das Feld nicht
+// überdeckt. Bewusst die feste Höhe des Suchfelds statt seiner aktuellen Lage: sonst wandert die Leiste beim Ziehen mit.
 function scrubTrack() {
-  const top = header.getBoundingClientRect().bottom + 8;
+  const box = searchBox();
+  const top = header.getBoundingClientRect().bottom + (box ? box.offsetHeight : 0) + 8;
   const bottom = $('#modeNav').getBoundingClientRect().top - 8;
   return { top, height: Math.max(0, bottom - top) };
 }
 
 function updateScrubber() {
   const max = document.documentElement.scrollHeight - innerHeight;
-  // Nur bei langen Listen (mehr als zwei Bildschirmhöhen zum Scrollen)
-  const show = state.ui.mode === 'order' && max > innerHeight * 2;
+  // Nur bei langen Listen (mehr als zwei Bildschirmhöhen zum Scrollen), nicht in der kurzen Trefferliste einer Suche
+  const show = state.ui.mode === 'order' && !search.trim() && max > innerHeight * 2;
   document.body.classList.toggle('has-scrubber', show);
   scrubber.hidden = !show;
   if (!show) return;
@@ -636,7 +711,7 @@ function updateScrubber() {
 
 // Was steht gerade oben in der Liste? Im Laufweg der Abschnitt, in der Bestellliste der Anfangsbuchstabe.
 function scrubLabel() {
-  const limit = header.getBoundingClientRect().bottom + 20;
+  const limit = stickyBottom() + 20;
   let section = null;
   for (const el of main.querySelectorAll('[id^="sec-"]')) {
     if (el.getBoundingClientRect().top <= limit) section = el;
@@ -703,6 +778,7 @@ function render() {
     if (tasks) renderTasks();
     else if (lk) renderLieferkontrolle();
     else renderGas();
+    syncHead();
     scrollTo(0, 0);
     updateScrubber();
     return;
@@ -712,7 +788,11 @@ function render() {
   for (const b of document.querySelectorAll('[data-view-tab]')) b.setAttribute('aria-selected', b.dataset.viewTab === state.ui.view);
   if (state.ui.view === 'order') renderOrder();
   else renderCount();
-  scrollTo(0, state.ui.scroll[scrollKey()] || 0);
+  syncHead();
+  // Läuft gerade eine Suche (z. B. nach dem Speichern eines Produkts), bleibt die Trefferliste unter dem Suchfeld
+  // stehen; sonst zurück an die gemerkte Stelle
+  if (searchAnchor && search.trim()) keepSearchInPlace();
+  else scrollTo(0, state.ui.scroll[scrollKey()] || 0);
   markChip();
   updateScrubber();
 }
@@ -789,9 +869,12 @@ function renderList() {
     ? items.map(e => editing ? editRow(e, pos.get(e), state.route.length) : isSection(e) ? sectionHeading(e) : countRow(e, k)).join('')
       + (temps.length ? '<li class="sec temp-sec">Nur für diese Bestellung</li>' + temps.map(t => countRow(t, k)).join('') : '')
     : '<li class="none">Nichts gefunden.</li>';
+  // Bei wenigen Treffern Platz lassen, damit das Suchfeld oben fest stehen bleiben kann (style.css: .list.searching)
+  $('#list').classList.toggle('searching', !!q);
   main.querySelector('[data-act=clear-search]').hidden = !search;
-  updateScrubber();
   renderChips();
+  syncHead(); // die Sprungknöpfe kommen und gehen mit der Suche, die Kopfzeile ändert dabei ihre Höhe
+  updateScrubber();
 }
 
 const sectionHeading = s => `<li class="sec" id="sec-${s.id}">${sectionLabel(s)}</li>`;
@@ -944,7 +1027,7 @@ function addTemp(name) {
   if (!o.started) o.started = Date.now();
   if (!save()) { o.temp.pop(); return; }
   buzz();
-  search = '';
+  resetSearch();
   renderCount();
   const li = main.querySelector(`[data-id="${t.id}"]`);
   if (li) { li.scrollIntoView({ block: 'center' }); li.classList.add('moved'); }
@@ -981,7 +1064,7 @@ async function goToOrder() {
   }
   rememberScroll();
   state.ui.view = 'order';
-  search = '';
+  resetSearch();
   save();
   render();
 }
@@ -1236,14 +1319,21 @@ main.addEventListener('click', e => {
     case 'clear-search':
       search = '';
       $('#search').value = '';
-      return renderList();
+      renderList();
+      return restoreSearchAnchor(); // zurück an die Stelle im Laufweg von vor der Suche
   }
 });
 
 main.addEventListener('input', e => {
   if (e.target.id !== 'search') return;
+  const had = !!search.trim();
+  const now = !!e.target.value.trim();
+  // Erster Buchstabe: die Liste ist noch ungefiltert, die alte Stelle steht also noch auf dem Bildschirm
+  if (!had && now && !searchAnchor) takeSearchAnchor();
   search = e.target.value;
   renderList();
+  if (now) keepSearchInPlace();
+  else if (had) restoreSearchAnchor(); // Suche ganz geleert: zurück an die Stelle im Laufweg
 });
 
 $('.sup-tabs').innerHTML = SUPPLIERS.map(s => `<button role="tab" data-sup-tab="${s.key}">${esc(s.name)}</button>`).join('');
@@ -1253,7 +1343,7 @@ $('.sup-tabs').addEventListener('click', e => {
   rememberScroll();
   state.ui.supplier = b.dataset.supTab;
   editing = false;
-  search = '';
+  resetSearch();
   save();
   render();
 });
@@ -1263,7 +1353,7 @@ $('#modeNav').addEventListener('click', e => {
   rememberScroll();
   state.ui.mode = b.dataset.modeTab;
   editing = false;
-  search = '';
+  resetSearch();
   save();
   render();
 });
@@ -1273,7 +1363,7 @@ $('.view-tabs').addEventListener('click', e => {
   rememberScroll();
   state.ui.view = b.dataset.viewTab;
   editing = false;
-  search = '';
+  resetSearch();
   save();
   render();
 });
@@ -1603,7 +1693,7 @@ async function replaceAll(route, orders, tasks, gas, history, photos, waren, lie
     lieferungen: lieferungen === undefined ? state.lieferungen : lieferungen, ui: { ...state.ui, scroll: {} } });
   attachPhotos(await loadAllPhotos());
   editing = false;
-  search = '';
+  resetSearch();
   save();
   menuDlg.close();
   render();
