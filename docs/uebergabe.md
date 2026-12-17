@@ -1,5 +1,19 @@
 # Übergabe-Protokoll
 
+## 17.12.2026 · Claude Code (Auftrag TASK-20261217-004, Fortsetzung) · erledigt: Stand geprüft, bereit für Ersatz-PR · offen: CI-Testlauf, Prüfung am Handy, Merge
+
+- Kevin hat Option A freigegeben (APR-20261217-006): Der Auftragsmanager pusht `claude/task-20261217-004` und öffnet
+  einen Ersatz-PR für PR #16 nach `main`, damit „Workie integration tests“ (Trigger `pull_request` nach `main`) läuft.
+  Nicht automatisch mergen.
+- Stand unverändert geprüft: Version 3.15, `CACHE` bestellapp-26, Arbeitsbaum sauber. Code nicht geändert.
+- **Lokaler Test erneut nicht ausgeführt:** `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` wurde im
+  PowerShell-Werkzeug auch in dieser Sitzung abgelehnt („don't ask mode“). Nicht umgangen. Die in `config.json`
+  hinterlegte Freigabe greift für die vom Auftragsmanager gestarteten Sitzungen also nicht. Kleinste Korrektur:
+  dieselbe Regel in der Rechte-Liste genau dieser Claude-Sitzung eintragen, und zusätzlich
+  `PowerShell(powershell -ExecutionPolicy Bypass -File tests\server.ps1)` (der Testserver muss vorher laufen).
+- Ergebnis zählt erst, wenn der CI-Lauf für den neuen PR „ALLES OK“ meldet. Schlägt er fehl, Fehlerzeilen aus
+  `tests/result.txt` im Log ansehen und nachbessern (am ehesten Pixel-Toleranzen im Block „Suchfeld beim Scrollen“).
+
 ## 17.12.2026 · Claude Code (Auftrag TASK-20261217-004) · erledigt: Suchfeld-Reparatur (3.15) konfliktfrei auf `main` 3.14 · offen: Testlauf, Prüfung am Handy, Merge
 
 **Ursache für `mergeable_state: dirty` bei PR #16:** Der Branch `claude/task-20261217-003` (Head a98deb0) zweigt von
