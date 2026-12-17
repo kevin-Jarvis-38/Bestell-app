@@ -1,5 +1,108 @@
 # Übergabe-Protokoll
 
+## 17.12.2026 · Claude Code (Auftrag TASK-20261217-002) · erledigt: PR #14 (Sortierung) auf 3.13 gebracht · offen: Testlauf, Merge
+
+**Erledigt (Branch `claude/task-20261217-002`, ab `main` 1de3429 = Workie 3.13, noch nicht live, Version 3.14,
+`CACHE` bestellapp-25):**
+- Grund für `mergeable: false` bei PR #14: Der Branch `claude/task-20261215-003` (Head c5c23ac) zweigt von 131f983 ab,
+  also vor 3.13. Echte Konflikte gegenüber `main`: `VERSION` in `app.js` (3.14 gegen 3.13), `CACHE` in `sw.js`
+  (bestellapp-25 gegen -24), in `tests/test.html` dieselbe Einfügestelle (vor „Offline-Speicher“) wie die neuen
+  Abschnitte aus 3.13 und der Kopf von `docs/uebergabe.md`. Die Sortierung selbst (`sortName`/`byName`, Scroll-Leiste)
+  berührt keinen Code aus 3.13.
+- `git merge` ist im unbeaufsichtigten Lauf weiter gesperrt. Darum wie bei PR #13 von Hand übertragen:
+  `sortName`/`byName` und `scrubLabel()` aus PR #14 in `app.js`, `VERSION` 3.14, `CACHE` bestellapp-25, Testabschnitt
+  „Bestellliste alphabetisch“ (13 Checks) in `tests/test.html` nach „Lieferkontrolle“ direkt vor „Offline-Speicher“ –
+  so wie in PR #14 läuft er dort direkt vor dem Offline-Check und beginnt mit `reset()`. Die Testfotos aus 3.13 haben
+  andere IDs (`fx`, `fy`, `fn`, `fo`), es gibt keine Überschneidung.
+- **Per `git diff` geprüft:** Diff dieses Branches gegen `main` = genau der Code-Diff von PR #14 gegen seine Basis
+  (`app.js` +20/−3, `sw.js` 1/1, `tests/test.html` +75/−0). Diff gegen den PR-#14-Branch = genau die 3.13-Änderungen
+  ohne die `VERSION`-Zeile (`tests/test.html` nur Zeilen dazu, keine entfernt; Sortier-Code zeichengleich).
+  Lieferkontrolle (`lieferschein.js`, `lieferungen`) und dauerhafte Produktfotos sind unverändert aus 3.13.
+- Lieferanten bleiben getrennt, keine Änderung an Datenstrukturen, `normalize…()` oder gespeicherten Daten: die
+  Sortierung betrifft nur die Anzeige.
+- Die Einträge von PR #14 in diesem Protokoll stehen unten unverändert („aus PR #14 übernommen“).
+- Wie bei PR #13 zeigt die Git-Historie einen normalen Commit statt eines Merge-Commits mit c5c23ac als Elternteil.
+  Der PR dieses Branches ersetzt deshalb PR #14; PR #14 nach dem Merge schließen, nicht einzeln mergen.
+
+**Tests:** **nicht ausgeführt.** Abgelehnt („don't ask mode“): `git merge` (Bash),
+`powershell -ExecutionPolicy Bypass -File tests\server.ps1` (PowerShell). Nichts umgangen. Geprüft nur per `git diff`
+und Lesen. Der GitHub-Workflow „Workie integration tests“ läuft bei Pull Requests nach `main` und sollte die
+Browser-Tests dort ausführen – sein Ergebnis vor dem Merge ansehen.
+
+**Offen:**
+- Testergebnis (GitHub-Workflow oder `tests\run-test.ps1` am PC) muss „ALLES OK“ melden, dann Merge mit Kevins OK.
+- PR #14 nach dem Merge schließen.
+- Ob GitHub den neuen PR als mergebar meldet, konnte hier nicht geprüft werden (kein Zugriff auf GitHub in diesem
+  Lauf); da der Branch direkt auf dem aktuellen `main` aufsetzt, ist kein Konflikt zu erwarten.
+
+## 17.12.2026 · Claude Code (Auftrag TASK-20261215-003) · erledigt: PR-reif mit Status „Tests nicht ausgeführt“ · offen: Testlauf vor dem Merge
+
+*(aus PR #14 übernommen)*
+
+Siehe Nachtrag 5 im Eintrag vom 16.12.2026 direkt darunter.
+
+## 16.12.2026 · Claude Code (Auftrag TASK-20261215-003) · erledigt: Sortierung + Tests ergänzt · offen: Testlauf
+
+*(aus PR #14 übernommen)*
+
+**Erledigt (Branch `claude/task-20261215-003`, basiert auf `main`, noch nicht live, Version 3.14, `CACHE` bestellapp-25):**
+- Bestellliste durchgehend alphabetisch: Die Liste war schon vorher je Lieferanten-Reiter nach Namen sortiert
+  (`byName`), aber Satz- und Sonderzeichen zählten mit. Dadurch konnte z. B. „L&M Rot …“ vor „LM Blau“ und
+  „LM-Rot …“ hinter „LM Rot …“ landen, also „LM Blau“ mitten zwischen den Rot-Einträgen.
+- Neu `sortName()` in `app.js`: Verglichen wird ein bereinigter Name (`&`, `+`, Apostrophe, Punkte wie in „L.M.“ und
+  unsichtbare Zeichen fallen weg; Bindestrich, Schrägstrich, Emojis und Mehrfach-Leerzeichen zählen als ein
+  Leerzeichen; Dezimalzahlen wie „0,5“ bleiben). Deutscher Vergleich: Umlaute wie Grundbuchstabe, Groß-/Kleinschreibung
+  egal, Zahlen als Zahl („2“ vor „10“). Bei Gleichstand entscheiden genauer Name und ID, die Reihenfolge ist also immer
+  gleich, egal wie der Laufweg sortiert ist. Gilt überall, wo `byName` benutzt wird: Bestellliste, Teilen, gespeicherte
+  Bestellungen, Produktauswahl beim Lieferschein. Temporäre Produkte werden mit einsortiert (war schon so).
+- Scroll-Leiste der Bestellliste zeigt den Anfangsbuchstaben nach demselben Schlüssel (z. B. „L“ statt Emoji).
+- Keine Datenänderung: Laufweg, IDs, Lieferanten, Mengen, Haken, „nicht verfügbar“ und Verlauf bleiben, wie sie sind.
+  Es wird nur die Anzeige sortiert.
+- Neuer Testblock „Bestellliste durchgehend alphabetisch“ in `tests/test.html` (13 Checks: ähnliche LM-Namen, beide
+  Lieferanten, Umlaute, Groß-/Kleinschreibung, Zahlen, temporäres Produkt, Teilen, Mengenänderung, Haken, Neustart,
+  umgekehrter Laufweg, Daten unverändert).
+
+**Tests:** NICHT ausgeführt. `tests\run-test.ps1` ist für unbeaufsichtigte Aufträge nicht freigegeben, Node/PowerShell
+waren in diesem Lauf ebenfalls gesperrt. Code nur von Hand geprüft.
+Nachtrag 16.12.2026 (Fortsetzung nach Kevins Freigabe APR-20261216-002): Kevin hat den Testbefehl freigegeben, die
+Agent-Umgebung hat `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` aber weiterhin abgelehnt (PowerShell-
+und Bash-Werkzeug „don't ask mode“). Tests deshalb weiter NICHT gelaufen, kein PR bis zum grünen Testlauf.
+Entscheidung Kevin: Bestelllisten bleiben je Lieferant getrennt, keine gemeinsame Liste.
+Nachtrag 2, 16.12.2026 (Fortsetzung nach APR-20261216-003, Freigabe laut Kevin in `config.json` eingetragen): Der
+Befehl `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` wurde trotzdem wieder abgelehnt („don't ask
+mode“), genauso über das Bash-Werkzeug. `git status` lief dagegen. Die Freigabe kommt also in der Agent-Sitzung nicht
+an (Schreibweise des Eintrags oder Konfiguration nicht neu geladen?). Tests weiter NICHT gelaufen. Code-Diff erneut
+von Hand durchgesehen, keinen Fehler gefunden. Kein PR bis zum grünen Testlauf.
+Nachtrag 3, 16.12.2026 (Fortsetzung nach APR-20261216-004, Antwort „A“): Testbefehl erneut versucht, über das
+PowerShell-Werkzeug (`tests\run-test.ps1`) und das Bash-Werkzeug (`tests\\run-test.ps1` und `tests/run-test.ps1`).
+Alle drei abgelehnt („don't ask mode“), `git status` lief. Tests weiter NICHT gelaufen, Code unverändert.
+Vorschlag: Kevin lässt den Test einmal von Hand laufen, oder die Freigabe wird im Auftragsmanager für das
+PowerShell-Werkzeug genau so eingetragen, wie der Befehl aufgerufen wird.
+Nachtrag 4, 17.12.2026 (Fortsetzung nach APR-20261216-005, Antwort „B“: enge Allow-Regel nur für
+`tests\run-test.ps1`): Testbefehl erneut versucht (`powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` und
+`tests\run-test.ps1` im PowerShell-Werkzeug, `tests\\run-test.ps1` im Bash-Werkzeug). Alle abgelehnt („don't ask
+mode“), `git status` lief. Die Allow-Regel ist in der Agent-Sitzung also noch nicht wirksam. Claude Code hat sich die
+Berechtigung bewusst nicht selbst in eine Einstellungsdatei geschrieben (eigene Rechte ausweiten, wirkt außerdem erst
+in einer neuen Sitzung, und das Repo ist öffentlich). Die Regel muss im Auftragsmanager eingetragen werden, eng gefasst,
+z. B. `PowerShell(powershell -ExecutionPolicy Bypass -File tests\run-test.ps1)`. Tests weiter NICHT gelaufen, Code
+unverändert, kein PR bis zum grünen Testlauf.
+Nachtrag 5, 17.12.2026 (Fortsetzung nach APR-20261217-003, Kevin: ohne weitere Handarbeit weitermachen, PR zur
+Prüfung mit Status „Tests nicht ausgeführt“ erlaubt, nicht mergen): Testbefehl noch einmal versucht (PowerShell-Werkzeug
+mit `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1`, Bash-Werkzeug mit `tests/run-test.ps1`). Beide
+abgelehnt („don't ask mode“). Keine Rechte umgangen oder selbst eingerichtet. Code-Diff (`app.js`, `sw.js`) erneut von
+Hand gelesen, keinen Fehler gefunden, Code unverändert.
+**Status: Tests nicht ausgeführt.** Der Branch geht so als PR zur Prüfung an Kevin. Nicht mergen und nicht nach `main`
+veröffentlichen, bevor `tests\run-test.ps1` „ALLES OK“ gemeldet hat.
+
+**Offen / am PC zu prüfen:**
+- `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden (auch die neuen Checks).
+- Bleiben bei Kevins echten Namen noch Ausreißer, bitte die genaue Schreibweise der betroffenen Einträge notieren
+  (z. B. „L & M“ mit Leerzeichen wird als „L M“ sortiert, also vor „LM …“).
+- Die Bestellliste bleibt je Lieferant getrennt (Reiter Lekkerland/Tabacon), so von Kevin entschieden (APR-20261216-002).
+- Testbefehl in der Berechtigungsliste des Auftragsmanagers wirklich eintragen, dann Tests laufen lassen.
+- `VERSION`/`CACHE` überschneiden sich mit den offenen Branches `claude/task-20261215-001` (3.12, -23) und
+  `claude/task-20261215-002` (3.13, -24); hier deshalb 3.14 / -25. Beim Mergen in Reihenfolge prüfen.
+
 ## 17.12.2026 (4. Lauf) · Claude Code (Auftrag TASK-20261217-001) · Tests weiter blockiert, PR „Tests ausstehend“
 
 **Erledigt:** Kevins Antwort auf APR-20261217-004 (Option A) umgesetzt, soweit möglich. Code-Stand unverändert
