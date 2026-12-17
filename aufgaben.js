@@ -379,7 +379,7 @@ function goToSupplier(sup) {
   state.ui.supplier = sup;
   state.ui.view = 'count';
   editing = false;
-  search = '';
+  resetSearch();
   save();
   render();
 }

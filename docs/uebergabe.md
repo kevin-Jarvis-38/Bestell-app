@@ -1,5 +1,154 @@
 # Übergabe-Protokoll
 
+## 17.12.2026 · Claude Code (Auftrag TASK-20261217-004, Fortsetzung) · erledigt: Stand geprüft, bereit für Ersatz-PR · offen: CI-Testlauf, Prüfung am Handy, Merge
+
+- Kevin hat Option A freigegeben (APR-20261217-006): Der Auftragsmanager pusht `claude/task-20261217-004` und öffnet
+  einen Ersatz-PR für PR #16 nach `main`, damit „Workie integration tests“ (Trigger `pull_request` nach `main`) läuft.
+  Nicht automatisch mergen.
+- Stand unverändert geprüft: Version 3.15, `CACHE` bestellapp-26, Arbeitsbaum sauber. Code nicht geändert.
+- **Lokaler Test erneut nicht ausgeführt:** `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` wurde im
+  PowerShell-Werkzeug auch in dieser Sitzung abgelehnt („don't ask mode“). Nicht umgangen. Die in `config.json`
+  hinterlegte Freigabe greift für die vom Auftragsmanager gestarteten Sitzungen also nicht. Kleinste Korrektur:
+  dieselbe Regel in der Rechte-Liste genau dieser Claude-Sitzung eintragen, und zusätzlich
+  `PowerShell(powershell -ExecutionPolicy Bypass -File tests\server.ps1)` (der Testserver muss vorher laufen).
+- Ergebnis zählt erst, wenn der CI-Lauf für den neuen PR „ALLES OK“ meldet. Schlägt er fehl, Fehlerzeilen aus
+  `tests/result.txt` im Log ansehen und nachbessern (am ehesten Pixel-Toleranzen im Block „Suchfeld beim Scrollen“).
+
+## 17.12.2026 · Claude Code (Auftrag TASK-20261217-004) · erledigt: Suchfeld-Reparatur (3.15) konfliktfrei auf `main` 3.14 · offen: Testlauf, Prüfung am Handy, Merge
+
+**Ursache für `mergeable_state: dirty` bei PR #16:** Der Branch `claude/task-20261217-003` (Head a98deb0) zweigt von
+1de3429 (3.13) ab und hat 3.14 in Commit 80eafbe von Hand nachgebaut, statt auf den gemergten `main` 517481f
+aufzusetzen. Per `git diff --stat 517481f 80eafbe` geprüft: Code (`app.js`, `sw.js`, `tests/test.html`) ist
+zeichengleich, der einzige Unterschied ist `docs/uebergabe.md`. Dort haben beide Seiten ab 1de3429 an derselben
+Stelle (direkt unter der Überschrift) verschiedene Einträge eingefügt (`main`: TASK-20261217-002, PR-Branch:
+TASK-20261217-003). Das ist der Konflikt.
+
+**Warum kein Workflow-Lauf für PR #16:** Der Workflow „Workie integration tests“ hat den Trigger `pull_request` nach
+`main`. Bei `pull_request` testet GitHub den Merge-Commit `refs/pull/16/merge`. Den kann GitHub bei einem Konflikt
+nicht bauen, darum startet für einen PR mit Konflikt kein Lauf. (Wahrscheinlichste Ursache, ohne GitHub-Zugriff in
+diesem Lauf nicht direkt nachprüfbar.) Mit einem konfliktfreien PR sollte der Lauf von selbst starten.
+
+**Erledigt (Branch `claude/task-20261217-004`, ab `main` 517481f = Workie 3.14, Version 3.15, `CACHE` bestellapp-26,
+noch nicht live):**
+- `git merge`, `git checkout <commit> -- <datei>` und `git fetch` sind gesperrt. Darum die Änderungen aus a98deb0 von
+  Hand übertragen: `app.js`, `aufgaben.js`, `style.css`, `sw.js`, `README.md`, `tests/test.html` (Block „Suchfeld beim
+  Scrollen“). **Per `git diff --stat a98deb0` geprüft: alle sechs Dateien sind zeichengleich mit dem Head von PR #16.**
+  Der Diff gegen `main` enthält also nur die Sticky-Suchfeld-Änderungen und ihre Tests, nichts sonst.
+- Die beiden Protokolleinträge aus PR #16 stehen unten unverändert („aus PR #16 übernommen“).
+- Keine Änderung an Daten, `normalize…()`, Lieferantentrennung, Laufweg, Mengen, Haken oder Historie.
+- Dieser Branch ersetzt PR #16 (normaler Commit statt Merge-Commit). PR #16 nach dem Merge des neuen PR schließen,
+  nicht einzeln mergen. Der Branch `claude/task-20261217-003` wurde nicht angefasst.
+
+**Tests:** **nicht ausgeführt.** In dieser Agent-Sitzung (Auftragsmanager, Modus „nicht fragen“) abgelehnt:
+`powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` im PowerShell-Werkzeug, außerdem `node --check app.js`,
+`git fetch origin`, `git checkout a98deb0 -- …`. Nichts umgangen, keine Rechte selbst eingetragen. Die laut Auftrag in
+`config.json` hinterlegte Freigabe `PowerShell(powershell -ExecutionPolicy Bypass -File tests\run-test.ps1)` greift in
+dieser Sitzung also nicht. **Zusätzlich wichtig:** `run-test.ps1` allein reicht nicht – es setzt laut Kopfzeile voraus,
+dass `tests\server.ps1` (Port 8765) schon läuft. Für einen lokalen Lauf braucht es also auch
+`PowerShell(powershell -ExecutionPolicy Bypass -File tests\server.ps1)` (im Hintergrund). Ohne Server meldet
+`run-test.ps1` nach 180 s „Kein Ergebnis“. Der Testblock „Suchfeld beim Scrollen“ ist ungeprüft geschrieben,
+einzelne Pixel-Toleranzen könnten im ersten echten Lauf nachzujustieren sein.
+
+**Offen:**
+- GitHub-Workflow für den neuen PR abwarten oder am PC `tests\server.ps1` + `tests\run-test.ps1` laufen lassen. Muss
+  „ALLES OK“ melden, erst dann mit Kevins OK mergen.
+- Am Handy (nicht automatisierbar): echte Bildschirmtastatur ein- und ausfahren, beide Lieferanten, langes Scrollen,
+  Suchen und Leeren.
+- PR #16 nach dem Merge schließen.
+
+## 17.12.2026 · Claude Code (Auftrag TASK-20261217-003) · erledigt: Suchfeld bleibt beim Scrollen sichtbar (3.15) · offen: Testlauf, Prüfung am Handy, Merge
+
+*(aus PR #16 übernommen)*
+
+**Basis:** Kevin hat gemeldet, dass PR #15 gemergt ist (APR-20261217-005). `git fetch`, `git cherry-pick` und
+`git restore --source` waren gesperrt. Darum wurde der Stand von PR #15 (bd47308, Workie 3.14) wie bei PR #13/#15 von
+Hand übertragen (Commit 80eafbe). Per `git diff --stat bd47308` geprüft: `app.js`, `sw.js` und `tests/test.html`
+sind danach zeichengleich mit bd47308, `docs/uebergabe.md` hat nur den Eintrag dieses Auftrags zusätzlich.
+
+**Ursache (gilt für 3.13 und 3.14):** Gescrollt wird das ganze Dokument (`window`). `html`, `body` und `main` haben
+kein `overflow`, es gibt keinen eigenen Scroll-Container und kein `transform` auf Dauer (nur die kurze
+Einblend-Animation `main.enter`). Oben stehen bleibt nur die Kopfzeile `.top` (`position: sticky`,
+`top: -Titelhöhe`). Das Suchfeld `.search` war ein normales Element in `main` (`position: relative`) und ist deshalb
+mit der Liste weggescrollt. Eine Merkfunktion für die Stelle vor der Suche gab es in `main` nicht.
+
+**Erledigt (Branch `claude/task-20261217-003`, Version 3.15, `CACHE` bestellapp-26, noch nicht live):**
+- `style.css`: `.search` ist `position: sticky; top: var(--head)`, also direkt unter dem stehenden Teil der
+  Kopfzeile (Lieferanten-Reiter, Ansichts-Reiter, Sprungknöpfe). `z-index` 4 liegt unter der Kopfzeile (5), der
+  Hintergrund verdeckt die durchlaufenden Zeilen. `scroll-margin-top` der Abschnitte rechnet die Suchfeldhöhe
+  (`--search-h`) mit ein, damit Sprungknöpfe den Abschnitt unter dem Feld zeigen und nicht dahinter.
+  `.list.searching` bekommt bei einer Suche eine Mindesthöhe, damit die Seite beim Tippen nicht schrumpft und das Feld
+  nicht nach unten springt. Hier bewusst `vh` statt `dvh`: `vh` ändert sich nicht, wenn Adressleiste oder Tastatur
+  ein- und ausfahren. Damit ist der Einwand aus der Analyse unten zu `100vh` überholt.
+- `app.js`: `syncHead()` misst Kopfzeile und Suchfeld (`--head`, `--search-h`), `stickyBottom()` liefert die
+  Unterkante von beidem. Sprungknopf-Markierung, Blase und Scroll-Leiste rechnen damit. Die Scroll-Leiste beginnt
+  jetzt unter dem Suchfeld und ist während einer Suche ausgeblendet.
+- Suchanker: Beim ersten Buchstaben merkt sich Workie den Eintrag direkt unter dem Suchfeld (Produkt- bzw.
+  Abschnitts-ID und Abstand zum Bildschirmrand) samt Scrollwert. Ganz leeren (Löschen, „ד oder nur Leerzeichen)
+  stellt genau diesen Eintrag mit demselben Abstand wieder her. Begriff ändern, mehrfach suchen oder in den Treffern
+  scrollen verändern den Anker nicht. Es gibt keine zweite Scroll-Speicherung: `rememberScroll()` schreibt während
+  der Suche einfach weiter den Wert von vor der Suche in `state.ui.scroll`. Lieferanten-, Ansichts- oder
+  Bereichswechsel, Laufweg aus den Aufgaben, temporäres Produkt und Wiederherstellung beenden die Suche über
+  `resetSearch()` ohne Rücksprung.
+- Tastatur: Das Eingabefeld wird beim Tippen nicht neu gebaut (nur die Liste), die Tastatur bleibt also offen.
+  `keepSearchInPlace()` setzt die Seite nur zurück, wenn sie weiter unten steht als nötig, damit das Feld oben fest
+  bleibt. Das Feld bewegt sich dabei nicht. So wird höchstens einmal je Suche gescrollt und nicht bei jedem
+  Tastendruck. Die Rechnung ist unabhängig von der Einblend-Animation.
+- Daten: keine Änderung an Laufweg, Reihenfolge, Produkten, Mengen, Haken, Lieferanten, Historie oder `normalize…()`.
+  Keine Migration.
+- Tests: neuer Block „Suchfeld beim Scrollen“ in `tests/test.html`. Er läuft für Lekkerland und Tabacon
+  getrennt: langes Scrollen, Lage und Antippbarkeit des Feldes (`elementFromPoint`), Sprungknöpfe und Scroll-Leiste
+  überdecken es nicht, Suche, Begriff wiederholen und ändern, Scrollen in Treffern, Leeren per Löschen, „ד und
+  Leerzeichen, mehrfaches Suchen, Tastatur nachgestellt durch ein niedrigeres Fenster (iframe 460 px) und zurück,
+  Sprungknopf unter dem Feld. Dazu Lieferanten- und Ansichtswechsel während der Suche, Zählen in den Treffern und
+  zum Schluss ein Vergleich, dass Laufweg, Bestellungen und Historie unverändert sind.
+- README: Abschnitt „Durchgehen“ ergänzt.
+
+**Tests:** **nicht ausgeführt.** Abgelehnt („don't ask mode“): `powershell -ExecutionPolicy Bypass -File
+tests\run-test.ps1` (PowerShell) und `node --check app.js` (Bash). Ebenso abgelehnt: `git fetch`, `git cherry-pick`,
+`git restore`. Nichts umgangen. Der Code wurde nur von Hand gelesen und per `git diff` geprüft. Die neuen Tests sind
+ungeprüft geschrieben, einzelne Pixel-Toleranzen (1–2 px) könnten im Browser des Testlaufs nachzujustieren sein.
+
+**Offen:**
+- `tests\run-test.ps1` bzw. den GitHub-Workflow laufen lassen, er muss „ALLES OK“ melden. Erst dann mit Kevins OK
+  mergen.
+- Am Handy prüfen (nicht automatisierbar): echtes Ein- und Ausfahren der Bildschirmtastatur (Android Chrome blendet
+  sie standardmäßig nur über die Seite, iOS verschiebt den sichtbaren Ausschnitt). Erwartet ist, dass das Feld oben
+  sichtbar bleibt. Beide Lieferanten, langes Scrollen, Suchen und Leeren.
+- Bekannt und gewollt: Beim ersten Buchstaben verschwinden die Sprungknöpfe (wie bisher), die Kopfzeile wird
+  niedriger und das Suchfeld rückt um diese Höhe mit nach oben. Es bleibt dabei sichtbar und fokussiert.
+- Die alten Branches `claude/task-20261215-002` und `claude/task-20261216-010` (frühere Versuche) sind damit überholt,
+  wurden aber nicht angefasst.
+
+## 17.12.2026 · Claude Code (Auftrag TASK-20261217-003) · Ursache gefunden, Umsetzung wartet auf PR #15
+
+*(aus PR #16 übernommen)*
+
+**Erledigt (nur Analyse, keine App-Datei geändert):**
+- Stand geprüft: Branch-Basis = `main` 1de3429 (Version 3.13). Der Sortier-PR (#15, Branch
+  `claude/task-20261217-002`, Commit bd47308, Version 3.14) ist im lokal bekannten `origin/main` **nicht** enthalten.
+  `gh` und `git fetch` waren gesperrt, ein neuerer Merge auf GitHub ist also nicht auszuschließen. PR #15 ändert
+  `app.js`, `sw.js`, `tests/test.html`. Laut Auftrag deshalb noch keine Änderungen an diesen Dateien und `style.css`.
+- **Ursache des Fehlers (Stand 3.13):** Es scrollt das **Dokument** (`window`). `html`, `body` und `main` haben
+  kein `overflow`, und es gibt keinen eigenen Scroll-Container. Fest stehen bleibt nur die Kopfzeile `.top`
+  (`position: sticky; top: calc(-1 * var(--title-h))`). Das Suchfeld `.search` (`renderCount()` in `app.js`) ist ein
+  normales Element in `main` (`style.css`: `.search { position: relative; }`) und scrollt mit der Liste weg. Es gibt
+  in 3.13 auch **keine** Merkfunktion für die Stelle vor der Suche: Leeren (`clear-search` bzw. `input`) ruft nur
+  `renderList()` auf, die Position bleibt, wo sie gerade ist. Die beschriebene Wiederherstellung gibt es nur auf dem
+  nie gemergten Branch `claude/task-20261215-002`.
+- Alter Versuch `claude/task-20261215-002` (0b8ebc5) als Diagnosematerial gelesen: `.search` sticky mit
+  `top: var(--head)`, Suchanker (Produkt-ID + Bildschirm-Offset), `keepSearchInPlace()`, `--search-h` für
+  `scroll-margin-top`, `stickyBottom()` für Sprungknöpfe/Scroll-Leiste. Grund für „auf dem Handy nicht verifiziert“:
+  Er ist nie nach `main` gekommen, das Handy hatte ihn also nie. Es gibt auch Schwächen für eine Neuumsetzung:
+  `.list.searching { min-height: 100vh }` (bei offener Tastatur besser `100dvh` bzw. `visualViewport`). Außerdem
+  läuft `keepSearchInPlace()` nach jedem Tastendruck mit `scrollTo()`, und das kann auf Android neben dem
+  Browser-eigenen „Fokus sichtbar halten“ springen. Die Basis 3.11 ist veraltet (Lieferkontrolle und Produktfotos
+  fehlen).
+
+**Offen:** Kevins Entscheidung, ob auf PR #15 gewartet oder darauf aufgesetzt wird (siehe Rückfrage). Danach:
+Umsetzung auf neuestem Stand, `VERSION`/`CACHE` erhöhen, Regressionstests in `tests/test.html`.
+
+**Tests:** nicht ausgeführt (keine Code-Änderung).
+
 ## 17.12.2026 · Claude Code (Auftrag TASK-20261217-002) · erledigt: PR #14 (Sortierung) auf 3.13 gebracht · offen: Testlauf, Merge
 
 **Erledigt (Branch `claude/task-20261217-002`, ab `main` 1de3429 = Workie 3.13, noch nicht live, Version 3.14,
