@@ -35,6 +35,14 @@ PowerShell-Werkzeug (`tests\run-test.ps1`) und das Bash-Werkzeug (`tests\\run-te
 Alle drei abgelehnt („don't ask mode“), `git status` lief. Tests weiter NICHT gelaufen, Code unverändert.
 Vorschlag: Kevin lässt den Test einmal von Hand laufen, oder die Freigabe wird im Auftragsmanager für das
 PowerShell-Werkzeug genau so eingetragen, wie der Befehl aufgerufen wird.
+Nachtrag 4, 17.12.2026 (Fortsetzung nach APR-20261216-005, Antwort „B“: enge Allow-Regel nur für
+`tests\run-test.ps1`): Testbefehl erneut versucht (`powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` und
+`tests\run-test.ps1` im PowerShell-Werkzeug, `tests\\run-test.ps1` im Bash-Werkzeug). Alle abgelehnt („don't ask
+mode“), `git status` lief. Die Allow-Regel ist in der Agent-Sitzung also noch nicht wirksam. Claude Code hat sich die
+Berechtigung bewusst nicht selbst in eine Einstellungsdatei geschrieben (eigene Rechte ausweiten, wirkt außerdem erst
+in einer neuen Sitzung, und das Repo ist öffentlich). Die Regel muss im Auftragsmanager eingetragen werden, eng gefasst,
+z. B. `PowerShell(powershell -ExecutionPolicy Bypass -File tests\run-test.ps1)`. Tests weiter NICHT gelaufen, Code
+unverändert, kein PR bis zum grünen Testlauf.
 
 **Offen / am PC zu prüfen:**
 - `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden (auch die neuen Checks).
