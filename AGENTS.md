@@ -18,7 +18,7 @@ Kein Server, kein Konto: alles liegt im `localStorage` und in der IndexedDB des 
 | `app.js` | Zustand (`state`, `normalize*`, `save`), Bestellung, Sicherung/Wiederherstellung, Scroll-Leiste, Start |
 | `aufgaben.js` | Schichtplan-Konstanten, Ferien, Feiertage, automatische Aufgaben, Aufgaben-Ansicht |
 | `gas.js` | ProGas: 7-Segment-Leser (`segmentLesen`) für die Hectronic-Säule, Tesseract-Rückfall, Formular-Karte |
-| `lieferschein.js` | Tabacon-Packzettel per Foto lesen (`lsAuswerten`: Spalten nach Reihenfolge zuordnen, Menge = Gesamt ÷ Einzel, Summenprüfung), „Lieferung prüfen“ (Abgleich mit der letzten Bestellung, Zuordnung Artikelnr. ↔ Produkt), „Preisänderungen“ |
+| `lieferschein.js` | Tabacon-Packzettel per Foto lesen (`lsAuswerten`: Spalten nach Reihenfolge zuordnen, Menge = Gesamt ÷ Einzel, gedruckte Menge, Summenprüfung), Bereich „Lieferkontrolle“ (Foto-Stapel, `lsEinsortieren`/`lsLieferungStatus`: Behälter je Auftragsnummer), „Lieferung prüfen“ an früheren Bestellungen, „Preisänderungen“ |
 | `ocr/` | Tesseract.js 5.1.1 + Englisch-Modell (offline, Apache-2.0) – nicht ändern ohne Grund |
 | `sw.js` | Offline-Speicher |
 | `tests/` | Browser-Tests (`test.html`), Testfotos (`tests/fotos/`), Screenshots |

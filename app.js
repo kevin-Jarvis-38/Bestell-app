@@ -6,7 +6,7 @@ const SUPPLIERS = [
   { key: 'lekkerland', name: 'Lekkerland', color: '#e03131' },
   { key: 'tabacon', name: 'Tabacon', color: '#1c7ed6' },
 ];
-const VERSION = '3.11';
+const VERSION = '3.13';
 const STORAGE_KEY = 'bestellapp';
 const PHOTO_MAX = 480; // längste Bildkante in Pixeln, hält die Fotos klein
 const BACKUP_DAYS = 7; // so alt darf die letzte Sicherung sein, bevor die App daran erinnert
@@ -41,7 +41,10 @@ const TRASH = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" strok
 // history: abgeschickte Bestellungen [{ id, sup, at, started, items: [{ id, name, qty }] }] (älteste zuerst).
 //         Name und Menge sind der Stand beim Speichern, damit spätere Umbenennungen die Historie nicht ändern.
 //         na: als „nicht verfügbar“ markierte Produkte (nicht in items), lieferung: gelesene Lieferscheine
-//         { zettel: [{ id, at, behaelter, von, auftrag, rows: [{ nr, name, menge, einzel, gesamt, einheit }] }] }.
+//         { zettel: [{ id, at, behaelter, von, auftrag, rows: [{ nr, name, menge, einzel, gesamt, einheit, hinweis? }],
+//         summeMenge?, summeCent?, hinweise? }] } (die mit ? gibt es erst ab 3.12; ältere Zettel haben sie nicht).
+// lieferungen: Lieferkontrolle ohne Bestellliste (ab 3.12) [{ id, sup, at, auftrag, bestellung: Historie-ID oder null,
+//         zettel: wie oben }] (älteste zuerst). Zettel derselben Auftragsnummer gehören zu einer Lieferung.
 // Produkte haben zusätzlich art: { tabacon: Artikelnummer, … } (Zuordnung zum Lieferschein).
 // waren:  { preise: { "tabacon:207": { name, einheit, cent, at } } letzter bekannter Preis (KVP je Einheit),
 //           aenderungen: [{ id, sup, nr, name, einheit, gebinde, alt, neu, at, erledigt }] }, siehe lieferschein.js.
@@ -58,7 +61,7 @@ const GAS_PHOTO = 'gas-zaehler'; // Foto vom Gaszähler, bis der Zählerstand ge
 function emptyState() {
   const s = {
     v: 3, route: [], orders: {}, tasks: { items: [], done: {} }, gas: { price: null, draft: '', abzug: '', prevDraft: '', seed: 0, entries: [] }, history: [],
-    waren: { preise: {}, aenderungen: [] },
+    waren: { preise: {}, aenderungen: [] }, lieferungen: [],
     ui: { mode: 'tasks', supplier: SUPPLIERS[0].key, view: 'count', scroll: {}, lastBackup: null, newSup: null },
   };
   for (const sup of SUPPLIERS) s.orders[sup.key] = emptyOrder();
@@ -138,17 +141,43 @@ function normalizeLieferung(l) {
   const zettel = [];
   for (const z of l.zettel) {
     if (!z || typeof z !== 'object' || !Array.isArray(z.rows)) continue;
-    const rows = z.rows.filter(r => r && r.nr).map(r => ({
-      nr: String(r.nr).slice(0, 12), name: String(r.name || ''), menge: Number.isInteger(r.menge) && r.menge > 0 ? r.menge : null,
-      einzel: centOk(r.einzel), gesamt: centOk(r.gesamt), einheit: String(r.einheit || ''),
-    }));
-    zettel.push({
+    const rows = z.rows.filter(r => r && r.nr).map(r => {
+      const row = {
+        nr: String(r.nr).slice(0, 12), name: String(r.name || ''), menge: Number.isInteger(r.menge) && r.menge > 0 ? r.menge : null,
+        einzel: centOk(r.einzel), gesamt: centOk(r.gesamt), einheit: String(r.einheit || ''),
+      };
+      if (r.hinweis && row.menge === null) row.hinweis = String(r.hinweis).slice(0, 120);
+      return row;
+    });
+    const out = {
       id: z.id ? String(z.id) : newId(), at: Number.isFinite(z.at) ? z.at : Date.now(),
       behaelter: Number.isInteger(z.behaelter) ? z.behaelter : null, von: Number.isInteger(z.von) ? z.von : null,
       auftrag: z.auftrag ? String(z.auftrag) : null, rows,
-    });
+    };
+    // Summenzeile erst ab 3.12: ältere Zettel bekommen die Felder nicht (gelten dann als „ohne Summenprüfung“)
+    if ('summeMenge' in z || 'summeCent' in z) {
+      out.summeMenge = Number.isInteger(z.summeMenge) && z.summeMenge >= 0 ? z.summeMenge : null;
+      out.summeCent = centOk(z.summeCent);
+    }
+    if (Array.isArray(z.hinweise) && z.hinweise.length) out.hinweise = z.hinweise.filter(h => typeof h === 'string').slice(0, 10);
+    zettel.push(out);
   }
   return { zettel };
+}
+
+// Lieferkontrolle ohne Bestellliste; ältere Stände und Sicherungen haben keine: dann leer
+function normalizeLieferungen(a) {
+  const out = [];
+  for (const l of Array.isArray(a) ? a : []) {
+    const lf = l && typeof l === 'object' ? normalizeLieferung(l) : null;
+    if (!lf) continue;
+    out.push({
+      id: l.id ? String(l.id) : newId(), sup: SUPPLIERS.some(s => s.key === l.sup) ? l.sup : 'tabacon', at: Number.isFinite(l.at) ? l.at : Date.now(),
+      auftrag: l.auftrag ? String(l.auftrag).slice(0, 20) : null, bestellung: l.bestellung ? String(l.bestellung) : null, zettel: lf.zettel,
+    });
+  }
+  out.sort((a, b) => a.at - b.at);
+  return out;
 }
 
 function normalizeWaren(w) {
@@ -243,7 +272,8 @@ function normalize(s) {
   out.gas = normalizeGas(s.gas);
   out.history = normalizeHistory(s.history);
   out.waren = normalizeWaren(s.waren);
-  if (out.ui.mode !== 'order' && out.ui.mode !== 'gas') out.ui.mode = 'tasks';
+  out.lieferungen = normalizeLieferungen(s.lieferungen);
+  if (!['order', 'gas', 'lieferung'].includes(out.ui.mode)) out.ui.mode = 'tasks';
   if (!SUPPLIERS.some(x => x.key === out.ui.supplier)) out.ui.supplier = SUPPLIERS[0].key;
   if (out.ui.view !== 'order') out.ui.view = 'count';
   if (!out.ui.scroll || typeof out.ui.scroll !== 'object') out.ui.scroll = {};
@@ -251,8 +281,9 @@ function normalize(s) {
 }
 
 function loadState() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const s = JSON.parse(raw);
       // Alten Stand aufheben, bevor er in den gemeinsamen Laufweg umgebaut wird
@@ -263,6 +294,12 @@ function loadState() {
     }
   } catch (e) {
     console.error(e);
+    // Nicht lesbarer Stand: aufheben, bevor der Start ihn mit einem leeren Stand überschreibt
+    try {
+      if (raw && !localStorage.getItem(STORAGE_KEY + '-defekt')) localStorage.setItem(STORAGE_KEY + '-defekt', raw);
+    } catch (e2) {
+      console.error(e2);
+    }
   }
   return emptyState();
 }
@@ -313,38 +350,68 @@ function visibleRoute(k) {
 
 // ---------- IndexedDB: Fotos (Schlüssel = Produkt-ID) und Wiederherstellungspunkte (Schlüssel = Zeitpunkt) ----------
 
-let dbPromise;
+let dbPromise = null;
 function db() {
-  return dbPromise || (dbPromise = new Promise((res, rej) => {
-    const r = indexedDB.open('bestellapp-fotos', 2);
+  if (dbPromise) return dbPromise;
+  const p = dbPromise = new Promise((res, rej) => {
+    let r;
+    try {
+      r = indexedDB.open('bestellapp-fotos', 2);
+    } catch (err) {
+      return rej(err); // z. B. kein IndexedDB im privaten Modus
+    }
     r.onupgradeneeded = () => {
       if (!r.result.objectStoreNames.contains('fotos')) r.result.createObjectStore('fotos');
       if (!r.result.objectStoreNames.contains('punkte')) r.result.createObjectStore('punkte');
     };
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  }));
+    r.onsuccess = () => {
+      const d = r.result;
+      // Will eine neuere Workie-Version die Datenbank umbauen oder schließt der Browser die Verbindung
+      // (passiert im Hintergrund), wird sie beim nächsten Zugriff einfach neu geöffnet.
+      d.onversionchange = () => { d.close(); if (dbPromise === p) dbPromise = null; };
+      d.onclose = () => { if (dbPromise === p) dbPromise = null; };
+      res(d);
+    };
+    r.onerror = () => rej(r.error || new Error('Der Foto-Speicher lässt sich nicht öffnen.'));
+  });
+  // Fehlgeschlagenes Öffnen nicht für immer merken: der nächste Zugriff versucht es erneut
+  p.catch(() => { if (dbPromise === p) dbPromise = null; });
+  return p;
+}
+
+// Transaktion öffnen; war die Verbindung inzwischen geschlossen, einmal neu verbinden
+async function openTx(store, mode) {
+  try {
+    return (await db()).transaction(store, mode);
+  } catch (err) {
+    if (err.name !== 'InvalidStateError') throw err;
+    dbPromise = null;
+    return (await db()).transaction(store, mode);
+  }
 }
 
 async function writeTx(store, fn) {
-  const d = await db();
+  const tx = await openTx(store, 'readwrite');
   return new Promise((res, rej) => {
-    const tx = d.transaction(store, 'readwrite');
-    fn(tx.objectStore(store));
     tx.oncomplete = () => res();
     tx.onerror = () => rej(tx.error);
-    tx.onabort = () => rej(tx.error);
+    tx.onabort = () => rej(tx.error || new Error('Speichern im Foto-Speicher abgebrochen.'));
+    try {
+      fn(tx.objectStore(store));
+    } catch (err) {
+      try { tx.abort(); } catch (e) { /* schon beendet */ }
+      rej(err);
+    }
   });
 }
 const putPhoto = (id, blob) => writeTx('fotos', s => s.put(blob, id));
 const deletePhoto = id => writeTx('fotos', s => s.delete(id));
-const clearPhotos = () => writeTx('fotos', s => s.clear());
 
 async function readAll(store) {
-  const d = await db();
+  const tx = await openTx(store, 'readonly');
   return new Promise((res, rej) => {
     const map = new Map();
-    const req = d.transaction(store).objectStore(store).openCursor();
+    const req = tx.objectStore(store).openCursor();
     req.onsuccess = () => {
       const c = req.result;
       if (!c) return res(map);
@@ -352,16 +419,18 @@ async function readAll(store) {
       c.continue();
     };
     req.onerror = () => rej(req.error);
+    tx.onabort = () => rej(tx.error || new Error('Lesen aus dem Foto-Speicher abgebrochen.'));
   });
 }
 const loadAllPhotos = () => readAll('fotos');
 
 async function readKeys(store) {
-  const d = await db();
+  const tx = await openTx(store, 'readonly');
   return new Promise((res, rej) => {
-    const req = d.transaction(store).objectStore(store).getAllKeys();
+    const req = tx.objectStore(store).getAllKeys();
     req.onsuccess = () => res(req.result);
     req.onerror = () => rej(req.error);
+    tx.onabort = () => rej(tx.error || new Error('Lesen aus dem Foto-Speicher abgebrochen.'));
   });
 }
 
@@ -370,6 +439,63 @@ function setPhotoUrl(id, blob) {
   if (photoUrls.has(id)) URL.revokeObjectURL(photoUrls.get(id));
   if (blob) photoUrls.set(id, URL.createObjectURL(blob));
   else photoUrls.delete(id);
+}
+
+// Zustand des Foto-Speichers fürs Sicherungsfenster
+const storageInfo = { persisted: undefined, loaded: false, error: null, orphans: 0 };
+
+// Ordnet die Fotos aus der IndexedDB den Produkten im Laufweg zu (Schlüssel = Produkt-ID).
+// Hier wird NIE ein Foto gelöscht: Fehlt ein Produkt gerade (Produktliste unvollständig geladen, von einer zweiten
+// offenen Workie-Instanz überschrieben, ältere Sicherung geladen …), bleibt sein Foto liegen und erscheint wieder,
+// sobald das Produkt zurück ist. Gelöscht wird ein Produktfoto nur, wenn Kevin Foto oder Produkt selbst löscht.
+// Liegt ein Foto vor, das Produkt ist aber nicht als „hat Foto“ markiert, wird die Markierung nachgetragen.
+// Gibt die Zahl der nachgetragenen Markierungen zurück.
+function attachPhotos(photos) {
+  const products = new Map(state.route.filter(isProduct).map(p => [p.id, p]));
+  let fixed = 0, orphans = 0;
+  for (const [id, blob] of photos) {
+    if (id === GAS_PHOTO) continue;
+    const p = products.get(id);
+    if (!p) { orphans++; continue; }
+    if (!(blob instanceof Blob) || !blob.size) continue;
+    setPhotoUrl(id, blob);
+    if (!p.photo) { p.photo = true; fixed++; }
+  }
+  storageInfo.orphans = orphans;
+  storageInfo.loaded = true;
+  return fixed;
+}
+
+// Bittet den Browser, Workies Daten nicht bei Platzmangel zu löschen, und merkt sich, was er tatsächlich erlaubt.
+// Ohne diese Erlaubnis darf z. B. Chrome den Speicher der Seite (samt Fotos) von selbst leeren.
+async function checkPersistence() {
+  const st = navigator.storage;
+  if (!st || !st.persisted) {
+    storageInfo.persisted = null; // Browser kann es nicht sagen
+    return storageInfo.persisted;
+  }
+  try {
+    let ok = await st.persisted();
+    if (!ok && st.persist) ok = await st.persist();
+    storageInfo.persisted = !!ok;
+  } catch (err) {
+    console.error(err);
+    storageInfo.persisted = null;
+  }
+  return storageInfo.persisted;
+}
+
+function storageText() {
+  const out = [];
+  // Produkte, die als „hat Foto“ markiert sind, deren Foto aber nicht im Speicher liegt
+  const missing = storageInfo.loaded ? state.route.filter(p => isProduct(p) && p.photo && !photoUrls.has(p.id)).length : 0;
+  if (storageInfo.persisted === true) out.push(['', '🔒 Der Browser speichert Produkte und Fotos dauerhaft und löscht sie nicht von selbst.']);
+  else if (storageInfo.persisted === false) out.push(['error', '⚠ Der Browser hat dauerhaftes Speichern nicht erlaubt. Bei wenig Speicherplatz darf er Fotos und Daten von selbst löschen. Tipp: Workie über „Zum Startbildschirm hinzufügen“ installieren und regelmäßig eine Sicherung speichern.']);
+  else if (storageInfo.persisted === null) out.push(['', 'Dieser Browser kann nicht bestätigen, ob er die Daten dauerhaft aufhebt. Speichere regelmäßig eine Sicherung.']);
+  if (storageInfo.error) out.push(['error', `Fotos konnten nicht geladen werden (${storageInfo.error}). Es wurde nichts gelöscht. Schließe Workie und öffne es neu.`]);
+  if (missing) out.push(['error', `${missing} ${missing === 1 ? 'Produkt hat' : 'Produkte haben'} kein gespeichertes Foto mehr. Mit „Nur Produktbilder wiederherstellen“ holst du sie aus einer Sicherung zurück.`]);
+  if (storageInfo.orphans) out.push(['', `${storageInfo.orphans} ${storageInfo.orphans === 1 ? 'Foto gehört' : 'Fotos gehören'} gerade zu keinem Produkt und ${storageInfo.orphans === 1 ? 'wird' : 'werden'} sicherheitshalber aufgehoben.`]);
+  return out.map(([cls, t]) => `<p class="hint${cls ? ' ' + cls : ''}">${esc(t)}</p>`).join('');
 }
 
 async function shrinkImage(file, max = PHOTO_MAX) {
@@ -546,17 +672,19 @@ addEventListener('resize', updateScrubber);
 function render() {
   const tasks = state.ui.mode === 'tasks';
   const gas = state.ui.mode === 'gas';
+  const lk = state.ui.mode === 'lieferung';
   document.body.dataset.mode = state.ui.mode;
   document.body.dataset.sup = state.ui.supplier;
   for (const b of document.querySelectorAll('[data-mode-tab]')) b.setAttribute('aria-current', b.dataset.modeTab === state.ui.mode ? 'page' : 'false');
-  $('#appTitle').textContent = tasks ? 'Aufgaben' : gas ? 'ProGas' : 'Bestellung';
-  document.querySelector('meta[name=theme-color]').content = tasks ? TASKS_COLOR : gas ? GAS_COLOR : SUPPLIERS.find(s => s.key === state.ui.supplier).color;
+  $('#appTitle').textContent = tasks ? 'Aufgaben' : gas ? 'ProGas' : lk ? 'Lieferkontrolle' : 'Bestellung';
+  document.querySelector('meta[name=theme-color]').content = tasks ? TASKS_COLOR : gas ? GAS_COLOR : lk ? LK_COLOR : SUPPLIERS.find(s => s.key === state.ui.supplier).color;
   main.classList.remove('enter');
   void main.offsetWidth; // Einblend-Animation neu starten
   main.classList.add('enter');
-  if (tasks || gas) {
+  if (tasks || gas || lk) {
     renderChips();
     if (tasks) renderTasks();
+    else if (lk) renderLieferkontrolle();
     else renderGas();
     scrollTo(0, 0);
     updateScrubber();
@@ -1287,13 +1415,14 @@ async function saveEntry(next) {
     }
   }
   const route = state.route;
-  let e, from = -1;
-  if (pd.id) {
-    from = route.findIndex(x => x.id === pd.id);
+  let e, from = pd.id ? route.findIndex(x => x.id === pd.id) : -1;
+  if (from >= 0) {
     e = route.splice(from, 1)[0];
     e.name = name;
   } else {
-    e = fixEntry({ id: newId(), kind: pd.kind, name });
+    // Neu – oder das bearbeitete Produkt ist inzwischen weg (z. B. in einer zweiten offenen Workie gelöscht):
+    // dann mit derselben ID neu anlegen, damit ein vorhandenes Foto wieder dazu passt
+    e = fixEntry({ id: pd.id || newId(), kind: pd.kind, name });
   }
   if (!isProd) {
     const on = $('#pEmoji .on');
@@ -1393,8 +1522,13 @@ function showLastBackup() {
     : 'Noch keine Sicherung gespeichert.';
 }
 
+function showStorageInfo() {
+  $('#storageInfo').innerHTML = storageText();
+}
+
 function openMenu() {
   showLastBackup();
+  showStorageInfo();
   renderSnapshots();
   menuDlg.showModal();
 }
@@ -1404,8 +1538,9 @@ function openMenu() {
 const SNAPSHOT_REASONS = { weekly: 'automatisch', restore: 'vor dem Wiederherstellen', import: 'vor dem Laden einer Sicherung', photos: 'vor dem Wiederherstellen von Fotos' };
 
 async function takeSnapshot(reason) {
-  const ids = new Set(state.route.filter(p => isProduct(p) && p.photo).map(p => p.id));
-  const snap = { created: Date.now(), reason, route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, waren: state.waren, photos: {} };
+  // Fotos aller Produkte im Laufweg (auch wenn die Markierung „hat Foto“ fehlen sollte)
+  const ids = new Set(state.route.filter(isProduct).map(p => p.id));
+  const snap = { created: Date.now(), reason, route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, waren: state.waren, lieferungen: state.lieferungen, photos: {} };
   for (const [id, blob] of await loadAllPhotos()) if (ids.has(id)) snap.photos[id] = blob;
   await writeTx('punkte', s => s.put(snap, snap.created));
   const old = (await readKeys('punkte')).sort((a, b) => b - a).slice(SNAPSHOT_KEEP);
@@ -1432,18 +1567,24 @@ async function renderSnapshots() {
   }
 }
 
-async function replaceAll(route, orders, tasks, gas, history, photos, waren) {
-  await clearPhotos();
+async function replaceAll(route, orders, tasks, gas, history, photos, waren, lieferungen) {
+  // Früher wurde hier erst der ganze Foto-Speicher geleert und dann Foto für Foto neu geschrieben. Brach das ab,
+  // waren Fotos weg, und Fotos von Produkten, die in der Sicherung fehlten, gingen immer verloren. Jetzt: in einem
+  // Schritt (ganz oder gar nicht) die Fotos der Sicherung schreiben; alle übrigen Fotos bleiben liegen.
+  // Nur das Foto vom Gaszähler gehört zum alten Stand und wird ersetzt.
+  await writeTx('fotos', s => {
+    s.delete(GAS_PHOTO);
+    for (const [id, blob] of photos) if (blob instanceof Blob && blob.size) s.put(blob, id);
+  });
   for (const url of photoUrls.values()) URL.revokeObjectURL(url);
   photoUrls.clear();
   gasPhotoLoaded(null);
-  for (const [id, blob] of photos) {
-    await putPhoto(id, blob);
-    setPhotoUrl(id, blob);
-  }
   // Ältere Sicherungen kennen kein Propangas: dann bleibt der jetzige Gas-Verlauf erhalten
   // Ältere Sicherungen kennen keine Bestellhistorie: dann ist sie danach leer (normalizeHistory)
-  state = normalize({ route, orders, tasks, gas: gas === undefined ? state.gas : gas, history, waren: waren === undefined ? state.waren : waren, ui: { ...state.ui, scroll: {} } });
+  // Ältere Sicherungen kennen keine Lieferkontrolle: dann bleiben die jetzigen Lieferungen erhalten
+  state = normalize({ route, orders, tasks, gas: gas === undefined ? state.gas : gas, history, waren: waren === undefined ? state.waren : waren,
+    lieferungen: lieferungen === undefined ? state.lieferungen : lieferungen, ui: { ...state.ui, scroll: {} } });
+  attachPhotos(await loadAllPhotos());
   editing = false;
   search = '';
   save();
@@ -1465,7 +1606,7 @@ $('#snapList').addEventListener('click', async e => {
   })) return;
   try {
     await takeSnapshot('restore');
-    await replaceAll(snap.route, snap.orders, snap.tasks, snap.gas, snap.history, Object.entries(snap.photos || {}), snap.waren);
+    await replaceAll(snap.route, snap.orders, snap.tasks, snap.gas, snap.history, Object.entries(snap.photos || {}), snap.waren, snap.lieferungen);
   } catch (err) {
     alert('Zurückholen fehlgeschlagen: ' + err.message);
   }
@@ -1486,7 +1627,7 @@ const blobToDataUrl = blob => new Promise((res, rej) => {
 $('#exportBtn').addEventListener('click', async () => {
   try {
     const photos = await loadAllPhotos();
-    const out = { app: 'bestellapp', version: 3, exported: new Date().toISOString(), route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, waren: state.waren, photos: {} };
+    const out = { app: 'bestellapp', version: 3, exported: new Date().toISOString(), route: state.route, orders: state.orders, tasks: state.tasks, gas: state.gas, history: state.history, waren: state.waren, lieferungen: state.lieferungen, photos: {} };
     for (const [id, blob] of photos) out.photos[id] = await blobToDataUrl(blob);
     const file = new Blob([JSON.stringify(out)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -1516,15 +1657,18 @@ $('#importInput').addEventListener('change', async e => {
     return;
   }
   // Sicherungen der alten Fassung (zwei Listen) werden dabei automatisch umgebaut
-  const fresh = normalize({ route: data.route, suppliers: data.suppliers, orders: data.orders, tasks: data.tasks, gas: data.gas === undefined ? state.gas : data.gas, history: data.history, waren: data.waren === undefined ? state.waren : data.waren, ui: { ...state.ui, scroll: {} } });
+  const fresh = normalize({ route: data.route, suppliers: data.suppliers, orders: data.orders, tasks: data.tasks, gas: data.gas === undefined ? state.gas : data.gas, history: data.history, waren: data.waren === undefined ? state.waren : data.waren, lieferungen: data.lieferungen === undefined ? state.lieferungen : data.lieferungen, ui: { ...state.ui, scroll: {} } });
   const n = fresh.route.filter(isProduct).length;
   const text = `Die Sicherung enthält ${n} Produkte, ${fresh.tasks.items.length} Aufgaben und ${fresh.history.length} frühere Bestellungen. Alles, was gerade in der App ist, wird dadurch ersetzt.`;
   if (!await ask({ title: 'Sicherung laden?', text, yes: 'Laden', no: 'Abbrechen', danger: true })) return;
   try {
     const photos = [];
-    for (const [id, dataUrl] of Object.entries(data.photos || {})) photos.push([id, await (await fetch(dataUrl)).blob()]);
+    for (const [id, dataUrl] of Object.entries(data.photos || {})) {
+      // Nur eingebettete Bilder (data:…), nie etwas aus dem Netz nachladen
+      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:')) photos.push([id, await (await fetch(dataUrl)).blob()]);
+    }
     if (state.route.some(isProduct) || state.tasks.items.length || state.history.length) await takeSnapshot('import');
-    await replaceAll(fresh.route, fresh.orders, fresh.tasks, fresh.gas, fresh.history, photos, fresh.waren);
+    await replaceAll(fresh.route, fresh.orders, fresh.tasks, fresh.gas, fresh.history, photos, fresh.waren, fresh.lieferungen);
   } catch (err) {
     alert('Laden fehlgeschlagen: ' + err.message);
   }
@@ -1600,23 +1744,58 @@ async function init() {
   render();
   try {
     const photos = await loadAllPhotos();
-    const ids = new Set(state.route.filter(isProduct).map(p => p.id));
-    for (const [id, blob] of photos) {
-      if (ids.has(id)) setPhotoUrl(id, blob);
-      else if (id !== GAS_PHOTO) deletePhoto(id).catch(console.error); // Foto eines gelöschten Produkts
-      else gasPhotoLoaded(blob);
-    }
-    // Fotos in die schon angezeigte Liste einsetzen, ohne die Scrollposition zu verändern
-    if (photoUrls.size && state.ui.mode === 'order' && state.ui.view === 'count' && $('#list')) {
-      const y = scrollY;
-      renderList();
-      scrollTo(0, y);
-    }
+    // Bis Version 3.11 wurden hier alle Fotos gelöscht, deren Produkt-ID gerade nicht im Laufweg stand.
+    // Das hat Fotos dauerhaft vernichtet, sobald die Produktliste einmal unvollständig war. Jetzt wird nur zugeordnet.
+    if (attachPhotos(photos)) save();
+    if (photos.has(GAS_PHOTO)) gasPhotoLoaded(photos.get(GAS_PHOTO));
+    storageInfo.error = null;
+    refreshPhotos();
+  } catch (err) {
+    console.error(err);
+    storageInfo.error = err && err.message ? err.message : String(err);
+  }
+  try {
     await weeklySnapshot();
   } catch (err) {
     console.error(err);
   }
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  checkPersistence().catch(console.error);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
 }
+
+// Fotos in die schon angezeigte Liste einsetzen, ohne die Scrollposition zu verändern
+function refreshPhotos() {
+  if (photoUrls.size && state.ui.mode === 'order' && state.ui.view === 'count' && $('#list')) {
+    const y = scrollY;
+    renderList();
+    scrollTo(0, y);
+  }
+}
+
+// Ist Workie zweimal offen (z. B. installierte App und ein Browser-Tab), hält jede Instanz ihren eigenen Stand im
+// Speicher und schreibt ihn bei jedem Speichern (schon beim Scrollen) komplett zurück. Eine ältere Instanz hat so
+// neue Produkte oder die Markierung „hat Foto“ überschrieben – das Foto war dann unsichtbar bzw. wurde beim
+// nächsten Start gelöscht. Darum übernimmt jede Instanz sofort, was eine andere gespeichert hat.
+function adoptStoredState(raw) {
+  let fresh;
+  try {
+    fresh = normalize(JSON.parse(raw));
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
+  // Eigene Ansicht (Bereich, Lieferant, Scrollposition) behalten, Daten übernehmen
+  state = { ...fresh, ui: { ...state.ui, lastBackup: Math.max(state.ui.lastBackup || 0, fresh.ui.lastBackup || 0) || null } };
+  return true;
+}
+addEventListener('storage', async e => {
+  if (e.key !== STORAGE_KEY || !e.newValue) return;
+  if (!adoptStoredState(e.newValue)) return;
+  try {
+    attachPhotos(await loadAllPhotos());
+  } catch (err) {
+    console.error(err);
+  }
+  render();
+});
 document.addEventListener('DOMContentLoaded', init); // erst wenn auch aufgaben.js geladen ist
