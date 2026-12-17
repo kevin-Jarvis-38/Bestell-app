@@ -65,6 +65,9 @@ Die App startet immer bei den Aufgaben von heute.
   Jedes Produkt hat Foto, Soll-Bestand und Häkchen, bei welchen Lieferanten es bestellt wird.
 - **Durchgehen:** je Lieferant nur seine Produkte, mit +1/−1, Suche und Sprungknöpfen zu den Abschnitten. Bei langen
   Listen gibt es rechts eine Scroll-Leiste: Griff ziehen oder auf die Leiste tippen, eine Blase zeigt den Abschnitt.
+  Das Suchfeld bleibt beim Scrollen unter der Kopfzeile stehen (`position: sticky`, gescrollt wird das Dokument).
+  Wird die Suche ganz geleert, steht die Liste wieder an der Stelle von vor der Suche (gemerkt am obersten Eintrag
+  unter dem Suchfeld samt Abstand, nicht nur als Pixelwert).
 - **Temporäre Produkte:** Knopf „+ Temporäres Produkt“ ganz unten in „Durchgehen“. Gilt nur für die laufende Bestellung
   des gewählten Lieferanten (`orders[k].temp`), kommt nie in den Laufweg und steht unter „Nur für diese Bestellung“.
   In der Bestellliste wie ein normales Produkt (abhaken, „nicht verfügbar“, Teilen, Historie), mit Hinweis

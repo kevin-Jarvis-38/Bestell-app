@@ -1363,6 +1363,144 @@ async function reset() {
         && sn('🚬 Marlboro') === 'Marlboro' && sn(undefined) === '', 'Sortierschlüssel bereinigt Sonderzeichen, lässt Dezimalzahlen stehen');
     }
 
+    // ---------- Suchfeld bleibt beim Scrollen sichtbar, Leeren führt an die alte Stelle zurück (beide Lieferanten) ----------
+    step('Suchfeld beim Scrollen');
+    {
+      await reset();
+      const longRoute = [];
+      for (let i = 0; i < 80; i++) {
+        if (i % 20 === 0) longRoute.push({ id: 'ss' + i, kind: 'section', name: 'Gang ' + (i / 20 + 1), emoji: '' });
+        longRoute.push({ id: 'sp' + i, kind: 'product', name: 'Produkt ' + String(i).padStart(2, '0'), photo: false, soll: null,
+          sup: { lekkerland: true, tabacon: true }, count: { lekkerland: i === 5 ? 2 : 0, tabacon: i === 7 ? 1 : 0 } });
+      }
+      w().localStorage.setItem('bestellapp', JSON.stringify({
+        v: 3, route: longRoute,
+        orders: { lekkerland: { started: 1, done: { sp5: 2 }, na: {}, temp: [] }, tabacon: { started: 1, done: {}, na: { sp7: true }, temp: [] } },
+        history: [{ id: 'h-such', sup: 'lekkerland', at: Date.UTC(2026, 11, 1, 9), items: [{ id: 'sp5', name: 'Produkt 05', qty: 2 }] }],
+        ui: { supplier: 'lekkerland', view: 'count', lastBackup: Date.now() },
+      }));
+      await load();
+      const W = w();
+      const before = JSON.stringify({ route: stored().route, orders: stored().orders, history: stored().history });
+      const headBottom = () => q('.top').getBoundingClientRect().bottom;
+      const box = () => q('.search').getBoundingClientRect();
+      const rowTop = id => q(`#list [data-id="${id}"]`).getBoundingClientRect().top;
+      const stuck = () => Math.abs(box().top - headBottom()) <= 1;
+      const reachable = () => {
+        const r = q('#search').getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= W.innerHeight && d().elementFromPoint(r.left + 40, r.top + r.height / 2) === q('#search');
+      };
+
+      for (const sup of ['lekkerland', 'tabacon']) {
+        const name = sup === 'lekkerland' ? 'Lekkerland' : 'Tabacon';
+        if (!q(`[data-sup-tab=${sup}][aria-selected=true]`)) { click(`[data-sup-tab=${sup}]`); await wait(100); }
+        check(d().body.dataset.sup === sup && qa('#list .row').length === 80, `${name}: lange Liste mit 80 Produkten`);
+        W.scrollTo(0, 0); await wait(50);
+        check(box().top > headBottom() + 10 && reachable(), `${name}: oben steht das Suchfeld normal unter der Kopfzeile`);
+        const anchorId = sup === 'lekkerland' ? 'sp40' : 'sp55';
+        q(`#list [data-id="${anchorId}"]`).scrollIntoView({ block: 'start' }); W.scrollBy(0, -320); await wait(350);
+        const y0 = Math.round(W.scrollY), top0 = rowTop(anchorId);
+        check(y0 > 1500 && stuck() && reachable(),
+          `${name}: nach langem Scrollen bleibt das Suchfeld sichtbar direkt unter der Kopfzeile (${Math.round(box().top)} / ${Math.round(headBottom())})`);
+        check(box().bottom <= top0, `${name}: Suchfeld verdeckt den obersten Eintrag nicht`);
+        const chips = q('#secChips').getBoundingClientRect();
+        check(!q('#secChips').hidden && chips.bottom <= box().top + 1, `${name}: Sprungknöpfe in der Kopfzeile liegen über dem Suchfeld, nicht darauf`);
+        const bar = q('#scrubber');
+        check(!bar.hidden && bar.getBoundingClientRect().top >= box().bottom, `${name}: Scroll-Leiste beginnt unter dem Suchfeld`);
+        check(stored().ui.scroll[sup + ':count'] === y0, `${name}: Stelle in der Liste ist gespeichert`);
+
+        // Suchen: Treffer stimmen, Suchfeld bleibt, erster Treffer direkt darunter
+        type('#search', 'Produkt 7');
+        check(qa('#list .row').length === 10 && qa('#list .row').every(li => li.querySelector('.name').textContent.startsWith('Produkt 7')),
+          `${name}: Suche filtert die richtigen Produkte (Produkt 70 bis 79)`);
+        check(stuck() && reachable(), `${name}: Suchfeld bleibt beim Filtern oben stehen`);
+        const first = q('#list .row').getBoundingClientRect();
+        check(first.top >= box().bottom - 1 && first.top < box().bottom + 40, `${name}: erster Treffer steht direkt unter dem Suchfeld, nicht dahinter`);
+        await wait(350);
+        check(stored().ui.scroll[sup + ':count'] === y0, `${name}: während der Suche bleibt die gespeicherte Stelle die von vor der Suche`);
+
+        // Begriff wiederholen, ändern, in den Treffern scrollen
+        type('#search', 'Produkt 7');
+        check(qa('#list .row').length === 10, `${name}: gleicher Suchbegriff noch einmal, gleiche Treffer`);
+        type('#search', 'Produkt 1');
+        check(qa('#list .row').length === 10 && q('#list .row .name').textContent.startsWith('Produkt 10') && stuck(), `${name}: Suchbegriff ändern zeigt neue Treffer, Feld bleibt`);
+        W.scrollBy(0, 150); await wait(350);
+        check(stuck(), `${name}: Scrollen in den Treffern lässt das Suchfeld stehen`);
+
+        // Ganz leeren (Buchstaben löschen): zurück an denselben Eintrag mit demselben Abstand
+        type('#search', '');
+        check(qa('#list .row').length === 80 && !q('#secChips').hidden, `${name}: Suche geleert, ganze Liste mit Sprungknöpfen`);
+        check(Math.abs(rowTop(anchorId) - top0) <= 2 && Math.abs(W.scrollY - y0) <= 2,
+          `${name}: Suche geleert, ${anchorId} steht wieder an derselben Stelle (${Math.round(rowTop(anchorId))} / ${Math.round(top0)})`);
+        await wait(350);
+        check(Math.abs(stored().ui.scroll[sup + ':count'] - y0) <= 2, `${name}: nach dem Leeren ist die alte Stelle wieder gespeichert`);
+
+        // Mehrmals suchen und leeren (auch mit × und mit nur Leerzeichen)
+        type('#search', 'xyz');
+        check(q('#list .none') && stuck(), `${name}: Suche ohne Treffer, Feld bleibt oben`);
+        click('[data-act=clear-search]');
+        check(Math.abs(rowTop(anchorId) - top0) <= 2 && q('#search').value === '', `${name}: × leert die Suche und führt an dieselbe Stelle zurück`);
+        type('#search', 'P'); type('#search', 'Pr'); type('#search', 'Produkt 5');
+        W.scrollBy(0, 100);
+        type('#search', ' ');
+        check(qa('#list .row').length === 80 && Math.abs(rowTop(anchorId) - top0) <= 2, `${name}: nur Leerzeichen gilt als leer, wieder an derselben Stelle`);
+        type('#search', '');
+        type('#search', 'Produkt 2'); type('#search', '');
+        type('#search', 'Produkt 3'); click('[data-act=clear-search]');
+        check(Math.abs(rowTop(anchorId) - top0) <= 2 && Math.abs(W.scrollY - y0) <= 2, `${name}: dreimal suchen und leeren, Stelle bleibt erhalten`);
+
+        // Bildschirmtastatur nachgestellt: Fenster wird niedriger (wie bei „resizes-content“), dann wieder hoch
+        click('#search'); q('#search').focus();
+        type('#search', 'Produkt 6');
+        const topBefore = box().top;
+        frame.style.height = '460px'; await wait(200);
+        check(stuck() && Math.abs(box().top - topBefore) <= 1 && reachable(), `${name}: Tastatur offen (niedriges Fenster), Suchfeld bleibt sichtbar ohne zu springen`);
+        const hit = q('#list .row').getBoundingClientRect();
+        check(hit.top >= box().bottom - 1 && hit.bottom <= W.innerHeight, `${name}: Tastatur offen, erster Treffer sichtbar unter dem Suchfeld`);
+        type('#search', 'Produkt 66');
+        check(qa('#list .row').length === 1 && stuck() && reachable(), `${name}: Tastatur offen, Suchbegriff ändern klappt, Feld bleibt`);
+        frame.style.height = '900px'; await wait(200);
+        check(stuck() && reachable(), `${name}: Tastatur zu, Suchfeld steht weiter oben`);
+        type('#search', '');
+        check(Math.abs(rowTop(anchorId) - top0) <= 2, `${name}: nach Suche mit Tastatur geleert, wieder an derselben Stelle`);
+        q('#search').blur();
+
+        // Sprungknopf: Abschnitt landet unter dem Suchfeld, nicht dahinter
+        click(qa('#secChips button')[2]); await wait(150);
+        const sec = q('#sec-ss40').getBoundingClientRect().top;
+        check(sec >= box().bottom - 1 && sec < box().bottom + 40, `${name}: Sprungknopf, Abschnitt steht direkt unter dem stehenden Suchfeld`);
+        check(q('#secChips button.on') && q('#secChips button.on').dataset.sec === 'ss40', `${name}: Sprungknopf ist danach markiert`);
+        W.scrollTo(0, y0); await wait(350);
+      }
+
+      // Lieferantenwechsel während der Suche: Suche endet ohne Rücksprung, jede Ansicht behält ihre eigene Stelle
+      const yTab = stored().ui.scroll['tabacon:count'], yLek = stored().ui.scroll['lekkerland:count'];
+      check(yTab !== yLek, 'Lekkerland und Tabacon merken sich getrennte Stellen');
+      type('#search', 'Produkt 7');
+      click('[data-sup-tab=lekkerland]'); await wait(100);
+      check(q('#search').value === '' && qa('#list .row').length === 80 && Math.abs(W.scrollY - yLek) <= 2, 'Wechsel zu Lekkerland während der Suche: Suche leer, Lekkerland an seiner Stelle');
+      check(stored().ui.scroll['tabacon:count'] === yTab, 'Tabacon behält die Stelle von vor der Suche');
+      click('[data-sup-tab=tabacon]'); await wait(350); // Einblend-Animation (main.enter) abwarten, sie verschiebt kurz alles um bis zu 8 px
+      check(Math.abs(W.scrollY - yTab) <= 2 && stuck(), 'Zurück zu Tabacon: wieder an der alten Stelle, Suchfeld oben');
+
+      // Bestellliste öffnen während der Suche
+      type('#search', 'Produkt 2');
+      click('[data-view-tab=order]'); await wait(100);
+      check(stored().ui.scroll['tabacon:count'] === yTab, 'Bestellliste öffnen während der Suche: gespeichert bleibt die Stelle von vor der Suche');
+      click('[data-view-tab=count]'); await wait(100);
+      check(q('#search').value === '' && Math.abs(W.scrollY - yTab) <= 2, 'Zurück zu „Durchgehen“: Suche leer, wieder an der alten Stelle');
+
+      // Zählen in den Treffern wirkt aufs richtige Produkt; danach alles wie vorher
+      type('#search', 'Produkt 33');
+      click('#list [data-id="sp33"] [data-act=plus]');
+      check(stored().route.find(e => e.id === 'sp33').count.tabacon === 1, 'Zählen in den Treffern zählt das richtige Produkt');
+      click('#list [data-id="sp33"] [data-act=minus]');
+      click('[data-act=clear-search]');
+      check(Math.abs(W.scrollY - yTab) <= 2, 'Nach dem Zählen in der Suche: zurück an die Stelle');
+      check(JSON.stringify({ route: stored().route, orders: stored().orders, history: stored().history }) === before,
+        'Laufweg, Reihenfolge, Mengen, Haken, Lieferanten und Bestellhistorie sind nach allen Suchen unverändert');
+    }
+
     // ---------- Offline-Speicher ----------
     const cacheName = (await w().caches.keys()).find(k => k.startsWith('bestellapp'));
     const cachedApp = cacheName && await (await (await w().caches.open(cacheName)).match('app.js')).text();

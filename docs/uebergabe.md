@@ -1,5 +1,66 @@
 # Übergabe-Protokoll
 
+## 17.12.2026 · Claude Code (Auftrag TASK-20261217-003) · erledigt: Suchfeld bleibt beim Scrollen sichtbar (3.15) · offen: Testlauf, Prüfung am Handy, Merge
+
+**Basis:** Kevin hat gemeldet, dass PR #15 gemergt ist (APR-20261217-005). `git fetch`, `git cherry-pick` und
+`git restore --source` waren gesperrt. Darum wurde der Stand von PR #15 (bd47308, Workie 3.14) wie bei PR #13/#15 von
+Hand übertragen (Commit 80eafbe). Per `git diff --stat bd47308` geprüft: `app.js`, `sw.js` und `tests/test.html`
+sind danach zeichengleich mit bd47308, `docs/uebergabe.md` hat nur den Eintrag dieses Auftrags zusätzlich.
+
+**Ursache (gilt für 3.13 und 3.14):** Gescrollt wird das ganze Dokument (`window`). `html`, `body` und `main` haben
+kein `overflow`, es gibt keinen eigenen Scroll-Container und kein `transform` auf Dauer (nur die kurze
+Einblend-Animation `main.enter`). Oben stehen bleibt nur die Kopfzeile `.top` (`position: sticky`,
+`top: -Titelhöhe`). Das Suchfeld `.search` war ein normales Element in `main` (`position: relative`) und ist deshalb
+mit der Liste weggescrollt. Eine Merkfunktion für die Stelle vor der Suche gab es in `main` nicht.
+
+**Erledigt (Branch `claude/task-20261217-003`, Version 3.15, `CACHE` bestellapp-26, noch nicht live):**
+- `style.css`: `.search` ist `position: sticky; top: var(--head)`, also direkt unter dem stehenden Teil der
+  Kopfzeile (Lieferanten-Reiter, Ansichts-Reiter, Sprungknöpfe). `z-index` 4 liegt unter der Kopfzeile (5), der
+  Hintergrund verdeckt die durchlaufenden Zeilen. `scroll-margin-top` der Abschnitte rechnet die Suchfeldhöhe
+  (`--search-h`) mit ein, damit Sprungknöpfe den Abschnitt unter dem Feld zeigen und nicht dahinter.
+  `.list.searching` bekommt bei einer Suche eine Mindesthöhe, damit die Seite beim Tippen nicht schrumpft und das Feld
+  nicht nach unten springt. Hier bewusst `vh` statt `dvh`: `vh` ändert sich nicht, wenn Adressleiste oder Tastatur
+  ein- und ausfahren. Damit ist der Einwand aus der Analyse unten zu `100vh` überholt.
+- `app.js`: `syncHead()` misst Kopfzeile und Suchfeld (`--head`, `--search-h`), `stickyBottom()` liefert die
+  Unterkante von beidem. Sprungknopf-Markierung, Blase und Scroll-Leiste rechnen damit. Die Scroll-Leiste beginnt
+  jetzt unter dem Suchfeld und ist während einer Suche ausgeblendet.
+- Suchanker: Beim ersten Buchstaben merkt sich Workie den Eintrag direkt unter dem Suchfeld (Produkt- bzw.
+  Abschnitts-ID und Abstand zum Bildschirmrand) samt Scrollwert. Ganz leeren (Löschen, „ד oder nur Leerzeichen)
+  stellt genau diesen Eintrag mit demselben Abstand wieder her. Begriff ändern, mehrfach suchen oder in den Treffern
+  scrollen verändern den Anker nicht. Es gibt keine zweite Scroll-Speicherung: `rememberScroll()` schreibt während
+  der Suche einfach weiter den Wert von vor der Suche in `state.ui.scroll`. Lieferanten-, Ansichts- oder
+  Bereichswechsel, Laufweg aus den Aufgaben, temporäres Produkt und Wiederherstellung beenden die Suche über
+  `resetSearch()` ohne Rücksprung.
+- Tastatur: Das Eingabefeld wird beim Tippen nicht neu gebaut (nur die Liste), die Tastatur bleibt also offen.
+  `keepSearchInPlace()` setzt die Seite nur zurück, wenn sie weiter unten steht als nötig, damit das Feld oben fest
+  bleibt. Das Feld bewegt sich dabei nicht. So wird höchstens einmal je Suche gescrollt und nicht bei jedem
+  Tastendruck. Die Rechnung ist unabhängig von der Einblend-Animation.
+- Daten: keine Änderung an Laufweg, Reihenfolge, Produkten, Mengen, Haken, Lieferanten, Historie oder `normalize…()`.
+  Keine Migration.
+- Tests: neuer Block „Suchfeld beim Scrollen“ in `tests/test.html`. Er läuft für Lekkerland und Tabacon
+  getrennt: langes Scrollen, Lage und Antippbarkeit des Feldes (`elementFromPoint`), Sprungknöpfe und Scroll-Leiste
+  überdecken es nicht, Suche, Begriff wiederholen und ändern, Scrollen in Treffern, Leeren per Löschen, „ד und
+  Leerzeichen, mehrfaches Suchen, Tastatur nachgestellt durch ein niedrigeres Fenster (iframe 460 px) und zurück,
+  Sprungknopf unter dem Feld. Dazu Lieferanten- und Ansichtswechsel während der Suche, Zählen in den Treffern und
+  zum Schluss ein Vergleich, dass Laufweg, Bestellungen und Historie unverändert sind.
+- README: Abschnitt „Durchgehen“ ergänzt.
+
+**Tests:** **nicht ausgeführt.** Abgelehnt („don't ask mode“): `powershell -ExecutionPolicy Bypass -File
+tests\run-test.ps1` (PowerShell) und `node --check app.js` (Bash). Ebenso abgelehnt: `git fetch`, `git cherry-pick`,
+`git restore`. Nichts umgangen. Der Code wurde nur von Hand gelesen und per `git diff` geprüft. Die neuen Tests sind
+ungeprüft geschrieben, einzelne Pixel-Toleranzen (1–2 px) könnten im Browser des Testlaufs nachzujustieren sein.
+
+**Offen:**
+- `tests\run-test.ps1` bzw. den GitHub-Workflow laufen lassen, er muss „ALLES OK“ melden. Erst dann mit Kevins OK
+  mergen.
+- Am Handy prüfen (nicht automatisierbar): echtes Ein- und Ausfahren der Bildschirmtastatur (Android Chrome blendet
+  sie standardmäßig nur über die Seite, iOS verschiebt den sichtbaren Ausschnitt). Erwartet ist, dass das Feld oben
+  sichtbar bleibt. Beide Lieferanten, langes Scrollen, Suchen und Leeren.
+- Bekannt und gewollt: Beim ersten Buchstaben verschwinden die Sprungknöpfe (wie bisher), die Kopfzeile wird
+  niedriger und das Suchfeld rückt um diese Höhe mit nach oben. Es bleibt dabei sichtbar und fokussiert.
+- Die alten Branches `claude/task-20261215-002` und `claude/task-20261216-010` (frühere Versuche) sind damit überholt,
+  wurden aber nicht angefasst.
+
 ## 17.12.2026 · Claude Code (Auftrag TASK-20261217-003) · Ursache gefunden, Umsetzung wartet auf PR #15
 
 **Erledigt (nur Analyse, keine App-Datei geändert):**
