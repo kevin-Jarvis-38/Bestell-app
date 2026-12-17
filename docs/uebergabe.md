@@ -1,5 +1,9 @@
 # Übergabe-Protokoll
 
+## 17.12.2026 · Claude Code (Auftrag TASK-20261215-003) · erledigt: PR-reif mit Status „Tests nicht ausgeführt“ · offen: Testlauf vor dem Merge
+
+Siehe Nachtrag 5 im Eintrag vom 16.12.2026 direkt darunter.
+
 ## 16.12.2026 · Claude Code (Auftrag TASK-20261215-003) · erledigt: Sortierung + Tests ergänzt · offen: Testlauf
 
 **Erledigt (Branch `claude/task-20261215-003`, basiert auf `main`, noch nicht live, Version 3.14, `CACHE` bestellapp-25):**
@@ -43,6 +47,13 @@ Berechtigung bewusst nicht selbst in eine Einstellungsdatei geschrieben (eigene 
 in einer neuen Sitzung, und das Repo ist öffentlich). Die Regel muss im Auftragsmanager eingetragen werden, eng gefasst,
 z. B. `PowerShell(powershell -ExecutionPolicy Bypass -File tests\run-test.ps1)`. Tests weiter NICHT gelaufen, Code
 unverändert, kein PR bis zum grünen Testlauf.
+Nachtrag 5, 17.12.2026 (Fortsetzung nach APR-20261217-003, Kevin: ohne weitere Handarbeit weitermachen, PR zur
+Prüfung mit Status „Tests nicht ausgeführt“ erlaubt, nicht mergen): Testbefehl noch einmal versucht (PowerShell-Werkzeug
+mit `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1`, Bash-Werkzeug mit `tests/run-test.ps1`). Beide
+abgelehnt („don't ask mode“). Keine Rechte umgangen oder selbst eingerichtet. Code-Diff (`app.js`, `sw.js`) erneut von
+Hand gelesen, keinen Fehler gefunden, Code unverändert.
+**Status: Tests nicht ausgeführt.** Der Branch geht so als PR zur Prüfung an Kevin. Nicht mergen und nicht nach `main`
+veröffentlichen, bevor `tests\run-test.ps1` „ALLES OK“ gemeldet hat.
 
 **Offen / am PC zu prüfen:**
 - `tests\run-test.ps1` laufen lassen, muss „ALLES OK“ melden (auch die neuen Checks).
