@@ -23,6 +23,11 @@ async function load({ mode = 'order', heute = '' } = {}) {
     frame.onload = () => setTimeout(res, 400);
     frame.src = '../index.html?t=' + Date.now() + (heute ? '&heute=' + heute : '');
   });
+  // Tests sollen Animationen unabhängig von der CI-Systempräferenz prüfen können.
+  const nativeMatchMedia = w().matchMedia.bind(w());
+  w().matchMedia = query => query.includes('prefers-reduced-motion')
+    ? { matches: false, media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } }
+    : nativeMatchMedia(query);
   if (mode === 'order') click('[data-mode-tab=order]');
 }
 const w = () => frame.contentWindow;
