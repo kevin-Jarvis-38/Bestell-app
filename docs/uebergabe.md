@@ -1,5 +1,23 @@
 # Übergabe-Protokoll
 
+## 17.12.2026 (4. Lauf) · Claude Code (Auftrag TASK-20261217-001) · Tests weiter blockiert, PR „Tests ausstehend“
+
+**Erledigt:** Kevins Antwort auf APR-20261217-004 (Option A) umgesetzt, soweit möglich. Code-Stand unverändert
+(Integration in a7df269, Version 3.13, `CACHE` bestellapp-24).
+
+**Tests:** **nicht ausgeführt.** Auch in diesem Lauf (Modus „nicht fragen“) abgelehnt: `git fetch origin` (Bash und
+PowerShell), `powershell -ExecutionPolicy Bypass -File tests\server.ps1` (PowerShell, Hintergrund),
+`powershell -ExecutionPolicy Bypass -File tests\run-test.ps1` (PowerShell). Die von Kevin freigegebenen Einträge sind
+in der Rechte-Konfiguration des Auftragsmanagers also noch nicht vorhanden. Diese Datei liegt außerhalb des Worktrees;
+sie wurde nicht angefasst und nichts wurde umgangen. Gemäß Kevins Vorgabe: PR als **„Tests ausstehend“**, nicht mergen.
+
+**Offen:**
+- Im Auftragsmanager genau diese Freigaben eintragen: `git fetch origin`,
+  `powershell -ExecutionPolicy Bypass -File tests\server.ps1`, `powershell -ExecutionPolicy Bypass -File tests\run-test.ps1`.
+  Dann den Auftrag erneut starten – oder am PC beide Skripte von Hand auf diesem Branch ausführen.
+- Merge erst nach „ALLES OK“ (Kevins Merge-Freigabe für genau diesen Integrations-PR liegt dann vor).
+- Übrige Punkte wie in den Einträgen darunter.
+
 ## 17.12.2026 (3. Lauf) · Claude Code (Auftrag TASK-20261217-001) · Tests weiter blockiert, PR „Tests ausstehend“
 
 **Erledigt:** Kevin hat Option A + B freigegeben (Integrations-PR jetzt, als „Tests ausstehend“ markiert; Testbefehl
